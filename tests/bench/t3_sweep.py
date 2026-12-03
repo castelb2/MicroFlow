@@ -1,0 +1,142 @@
+"""T3 (rev 2): pump duty sweep that repeats the gravimetric test points.
+
+Each run, descending (pump never restarts from rest near stall):
+  pump off (zero) -> 100, 80, 60, 40, 30 % -> 25.0 ... 15.0 % in 0.5 % steps
+  -> 14.75 ... 13.9 % (near stall) -> pump off (zero drift)
+At each point: settle (logged, phase=settle) then log (phase=log, used for statistics).
+
+Usage (on the Pi, from the repo root):
+  python -m tests.bench.t3_sweep --system A --repeats 3
+  python -m tests.bench.t3_sweep --quick           # short rehearsal
+  python -m tests.bench.t3_sweep --sim --quick     # laptop, simulated hardware
+  python -m tests.bench.t3_sweep --resume-at 12    # restart a crashed run at step 12
+Then: python -m analysis.t3_fit data/<run folders>
+"""
+import argparse
+import math
+import sys
+from dataclasses import dataclass
+
+from microflow import config
+from microflow.hardware import close_all, open_hardware
+from microflow.run import DATA_ROOT, Run
+from microflow.sensor_hub import SAMPLE_HEADER, RunningStats, SensorHub
+
+STEP_HEADER = ["step", "segment", "duty_pct", "v_eff", "t_start_s", "t_log_start_s", "t_end_s",
+               "n_log", "flow_mean", "flow_sd", "dp_mean", "dp_sd", "air_samples", "dp_floor_samples"]
+
+
+@dataclass
+class Step:
+    index: int
+    segment: str      # zero_start | coarse | fine | near_stall | zero_end
+    duty_pct: float
+    settle_s: float
+    log_s: float
+
+
+def build_steps(t3: dict, quick: bool = False) -> list:
+    timing = dict(t3["quick"]) if quick else {k: t3[k] for k in ("settle_s", "log_s", "zero_s")}
+    settle, log, zero = timing["settle_s"], timing["log_s"], timing["zero_s"]
+    f = t3["fine"]
+    n_fine = int(round((f["start"] - f["stop"]) / f["step"])) + 1
+    fine = [round(f["start"] - i * f["step"], 3) for i in range(n_fine)]
+    plan = [("zero_start", 0.0, 0.0, zero)]
+    plan += [("coarse", d, settle, log) for d in t3["coarse_pct"]]
+    plan += [("fine", d, settle, log) for d in fine]
+    plan += [("near_stall", d, settle, log) for d in t3["near_stall_pct"]]
+    plan += [("zero_end", 0.0, 0.0, zero)]
+    return [Step(i, seg, d, s, l) for i, (seg, d, s, l) in enumerate(plan)]
+
+
+def run_once(cfg, steps, args, repeat_no, resume_at=0, data_root=DATA_ROOT) -> str:
+    sys_cfg = cfg["system"]
+    v_supply = args.vsupply if args.vsupply is not None else sys_cfg["pump"]["supply_v"]
+    clock, dev = open_hardware(cfg, sim=args.sim)
+    meta = {"fluid": "0.9% saline", "operator": args.operator, "notes": args.notes,
+            "sim": args.sim, "quick": args.quick, "repeat": repeat_no, "resume_at": resume_at,
+            "v_supply": v_supply, "pwm_hz": sys_cfg["pump"]["pwm_hz"],
+            "flow_sensor": {**sys_cfg["flow_sensor"], **getattr(dev["flow"], "info", {})},
+            "dp_sensor": sys_cfg["dp_sensor"], "pump": sys_cfg["pump"],
+            "target_hz": sys_cfg["sampling"]["target_hz"],
+            "steps": [s.__dict__ for s in steps]}
+    run = Run("T3", "sweep", sys_cfg["system"], clock, meta=meta, data_root=data_root)
+    samples = run.csv("samples.csv", SAMPLE_HEADER)
+    step_csv = run.csv("steps.csv", STEP_HEADER)
+    hub = SensorHub(clock, dev, samples, sys_cfg["sampling"]["target_hz"])
+    status = "ok"
+    print(f"\n=== {run.name}  (repeat {repeat_no}, {len(steps)} steps, V_supply {v_supply} V) ===")
+    try:
+        for st in steps:
+            if st.index < resume_at:
+                continue
+            dev["pump"].set_duty(st.duty_pct)
+            run.event(f"step {st.index} {st.segment} duty {st.duty_pct}")
+            t_start = clock.now()
+            hub.run_for(st.settle_s, st.index, "settle")
+            t_log = clock.now()
+            stats = RunningStats()
+            hub.run_for(st.log_s, st.index, "log", stats)
+            t_end = clock.now()
+            fm, fsd = stats.mean_sd("flow")
+            dm, dsd = stats.mean_sd("dp")
+            step_csv.write([st.index, st.segment, f"{st.duty_pct:.2f}",
+                            f"{st.duty_pct / 100 * v_supply:.4f}", f"{t_start:.3f}",
+                            f"{t_log:.3f}", f"{t_end:.3f}", stats.n, f"{fm:.3f}", f"{fsd:.3f}",
+                            f"{dm:.3f}", f"{dsd:.3f}", stats.air, stats.floor])
+            warn = []
+            if stats.air:
+                warn.append(f"AIR-IN-LINE x{stats.air}")
+            if st.duty_pct > 0 and not math.isnan(fm) and fm < cfg["bench"]["t3"]["stall_threshold_ul_min"]:
+                warn.append("STALLED")
+            print(f"[{st.index:3d}/{len(steps) - 1}] {st.segment:10s} duty {st.duty_pct:6.2f}%  "
+                  f"Q {fm:8.1f} ± {fsd:5.1f} uL/min  dP {dm:7.1f} ± {dsd:4.1f} Pa  n={stats.n}"
+                  + ("  " + " ".join(warn) if warn else ""))
+            if stats.air:
+                run.event(f"air-in-line flagged in {stats.air} samples at step {st.index}")
+    except KeyboardInterrupt:
+        status = "aborted (Ctrl-C)"
+        print("\nStopped by operator. Pump off.")
+    except Exception as e:
+        status = f"error: {e}"
+        print(f"\nERROR: {e}. Pump off.")
+    finally:
+        close_all(dev)
+        run.event(f"overruns {hub.overruns}, i2c errors {hub.errors}")
+        run.close(status, notes=args.notes)
+    print(f"Saved {run.folder}  status: {status}  overruns {hub.overruns}  i2c errors {hub.errors}")
+    if status != "ok":
+        raise SystemExit(1)
+    return str(run.folder)
+
+
+def main(argv=None, data_root=DATA_ROOT) -> list:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--system", default="A")
+    p.add_argument("--repeats", type=int, default=1)
+    p.add_argument("--quick", action="store_true", help="short dwell times (rehearsal)")
+    p.add_argument("--sim", action="store_true", help="simulated hardware")
+    p.add_argument("--resume-at", type=int, default=0, help="first step index (first repeat only)")
+    p.add_argument("--vsupply", type=float, default=None, help="pump supply voltage (V)")
+    p.add_argument("--operator", default="")
+    p.add_argument("--notes", default="")
+    p.add_argument("--yes", action="store_true", help="skip the start prompt")
+    args = p.parse_args(argv)
+
+    cfg = config.load(args.system)
+    steps = build_steps(cfg["bench"]["t3"], args.quick)
+    total = sum(s.settle_s + s.log_s for s in steps)
+    print(f"T3 sweep: {len(steps)} steps, {total / 60:.1f} min per run, {args.repeats} run(s) "
+          f"= {total * args.repeats / 60:.0f} min")
+    if not (args.yes or args.sim):
+        print("Before starting: loop primed (no bubbles, air flag clear), chip level, taps at the same height.")
+        input("Press ENTER to start (Ctrl-C to cancel)... ")
+    folders = []
+    for rep in range(1, args.repeats + 1):
+        folders.append(run_once(cfg, steps, args, rep, args.resume_at if rep == 1 else 0, data_root))
+    print("\nDone. Analyse with:\n  python -m analysis.t3_fit " + " ".join(folders))
+    return folders
+
+
+if __name__ == "__main__":
+    sys.exit(0 if main() else 1)

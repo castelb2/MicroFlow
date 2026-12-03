@@ -1,7 +1,11 @@
-# Plan: current state → T3 results (tonight) — rev 2
+# Plan: current state → T3 results (tonight) — rev 3
 
-Rev 2 (2026-12-03): T3 is redesigned as a **pump duty sweep** that repeats the
-gravimetric test's points, run 3 times, with 0.1 % steps from 25 % down to 15 %.
+Rev 3 (2026-12-03): **0.5 % steps** from 25 % to 15 % and **10 s settle + 20 s log**
+(Bryan), so each run takes ~20 min and 3 runs ~1 h. Pump supply 7.4 V, gpiozero PWM at its
+default 100 Hz. **Code is written and tested on simulated hardware** (see README).
+
+Rev 2: T3 is redesigned as a **pump duty sweep** that repeats the
+gravimetric test's points, run 3 times.
 The output is a model that predicts flow from pump drive voltage, plus a check of
 the SLF3S-1300F against the gravimetric data.
 
@@ -39,21 +43,17 @@ Each run goes **downward** like the gravimetric test, so the pump is never start
 |---------|-------------|-------|
 | Pump off (ΔP and flow zero) | 0 % for 60 s | 1 |
 | Coarse, matches gravimetric | 100, 80, 60, 40, 30 % | 5 |
-| **Fine** | **25.0 → 15.0 % in 0.1 % steps** | **101** |
+| **Fine** | **25.0 → 15.0 % in 0.5 % steps** | **21** |
 | Near stall, matches gravimetric | 14.75, 14.7, 14.6 … 14.0, 13.9 % | 10 |
 | Pump off (zero drift) | 0 % for 60 s | 1 |
 
 At each point it sets the duty, waits for the settle time, then logs flow, flow temperature, air-in-line flag, ΔP and duty for the log time. Pump supply voltage is logged too if the ADC is wired, otherwise entered once per run. No prompts after the start, so **all 3 runs can go back to back unattended** (`--repeats 3`).
 
-| Dwell (settle + log) | One run | Three runs |
-|----------------------|---------|------------|
-| 10 s + 20 s | ~60 min | ~3.0 h |
-| **10 s + 30 s (default)** | **~80 min** | **~4.0 h** |
-| 30 s + 60 s (closer to gravimetric) | ~3.0 h | ~9 h |
+**Timing (chosen): 10 s settle + 20 s log per point, 2 × 60 s pump-off → 38 steps, 20 min per run, ~1 h for 3 runs.**
 
 The first run also logs the step response at 100 % → 80 %, which shows whether 10 s of settling is enough.
 
-A single 0.1 % step changes flow by about 1.6 µL/min (~0.7 %), which is smaller than the gravimetric repeat scatter at 15 %. Individual fine points won't separate cleanly, but 101 points × 3 runs pin down the line's slope and intercept tightly and show exactly where it stops being linear.
+A 0.5 % step changes flow by about 8 µL/min (~4 %), well above the repeat scatter, so each fine point is distinct.
 
 ## 3. Outputs
 

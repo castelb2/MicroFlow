@@ -1,0 +1,32 @@
+# System A hardware. Every number used by the code lives here or in bench.yaml.
+system: A
+i2c_bus: 1
+
+flow_sensor:
+  model: SLF3S-1300F
+  address: 0x08
+  start_cmd: 0x3608          # continuous measurement, water calibration (saline uses water)
+  counts_per_ul_min: 0.5     # SLF3S-1300F scale factor 500 per mL/min. Verify against the datasheet.
+                             # (SLF3S-0600F would be 10 per uL/min.)
+  counts_per_deg_c: 200.0
+
+dp_sensor:
+  model: AMS5915-0100-D
+  address: 0x28
+  p_min_mbar: 0.0
+  p_max_mbar: 100.0
+  counts_min: 1638           # 10 % of 14-bit span = p_min
+  counts_max: 14745          # 90 % of 14-bit span = p_max
+
+pump:
+  driver: TB6612
+  pwm_pin: 18                # PWMA
+  in1_pin: 23                # AIN1
+  in2_pin: 24                # AIN2
+  stby_pin: 22               # STBY
+  pwm_hz: 100                # gpiozero default, as used for the gravimetric test
+  reverse: false             # flip if the flow sensor reads negative
+  supply_v: 7.4              # TB6612 VM. Pump is rated 6 V: 100 % duty exceeds it.
+
+sampling:
+  target_hz: 200             # combined flow + dP polling rate

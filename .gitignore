@@ -1,0 +1,7 @@
+# Run data stays out of git (copy raw runs to the shared folder)
+data/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/

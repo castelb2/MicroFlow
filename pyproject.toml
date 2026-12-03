@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "microflow"
+version = "0.1.0"
+description = "Microflow payload: drivers, bench tests and analysis"
+requires-python = ">=3.9"
+dependencies = ["numpy", "pyyaml"]
+
+[project.optional-dependencies]
+# On Raspberry Pi OS, gpiozero and lgpio come preinstalled; create the venv with --system-site-packages.
+pi = ["smbus2", "gpiozero"]
+plots = ["matplotlib"]
+dev = ["pytest"]
+
+[tool.setuptools]
+packages = ["microflow", "microflow.drivers", "analysis"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit"]

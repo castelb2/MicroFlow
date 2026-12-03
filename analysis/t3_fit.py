@@ -1,0 +1,267 @@
+"""T3 results: pump flow model vs drive voltage, flow sensor vs gravimetric, workbook rows.
+
+Usage:
+  python -m analysis.t3_fit data/<run1> data/<run2> data/<run3> [--save] [--system A]
+
+Writes data/T3_results_<timestamp>/ with report.md, points.csv, fits.csv,
+gravimetric_compare.csv, matrix_rows.csv (+ plots if matplotlib is installed).
+--save also writes config/calibration/pump_curve_<system>.json for the pump controller.
+"""
+import argparse
+import csv
+import json
+from collections import defaultdict
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+
+from analysis.reduce import summarize
+from microflow import REPO_ROOT, config
+from microflow.run import DATA_ROOT
+
+
+def linfit(x, y):
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    a, b = np.polyfit(x, y, 1)
+    yh = a * x + b
+    ss_res = float(np.sum((y - yh) ** 2))
+    ss_tot = float(np.sum((y - np.mean(y)) ** 2))
+    resid = y - yh
+    return {"slope": float(a), "intercept": float(b),
+            "r2": 1 - ss_res / ss_tot if ss_tot > 0 else float("nan"),
+            "resid_sd": float(np.std(resid, ddof=2)) if len(x) > 2 else float("nan"),
+            "max_abs_resid_pct": float(np.max(np.abs(resid / yh)) * 100), "n": int(len(x))}
+
+
+def load_gravimetric(path: Path, density_g_ml: float) -> dict:
+    """{duty_pct: [Q uL/min, ...]} from the gravimetric sheet; 120 s rows only."""
+    out = defaultdict(list)
+    with open(path, newline="") as f:
+        rows = list(csv.reader(f))
+    for r in rows[1:]:
+        if len(r) < 3 or not r[0].strip():
+            continue
+        duty = float(r[0].strip().rstrip("%"))
+        mass_g, secs = float(r[1]), float(r[2])
+        if secs != 120:
+            continue
+        out[round(duty, 3)].append(mass_g / density_g_ml / secs * 60 * 1000)
+    return dict(out)
+
+
+def analyse(folders, system="A", save=False, out_root=DATA_ROOT) -> dict:
+    cfg = config.load(system)
+    t3 = cfg["bench"]["t3"]
+    runs = []
+    for folder in folders:
+        folder = Path(folder)
+        meta = json.loads((folder / "metadata.json").read_text())
+        rows = summarize(folder)
+        zeros = [r["flow_mean"] for r in rows if r["duty_pct"] == 0]
+        dp_zeros = [r["dp_mean"] for r in rows if r["duty_pct"] == 0]
+        runs.append({"name": folder.name, "meta": meta, "rows": rows,
+                     "flow_zero": float(np.mean(zeros)) if zeros else 0.0,
+                     "dp_zero": float(dp_zeros[0]) if dp_zeros else float("nan"),
+                     "dp_zero_drift": float(dp_zeros[-1] - dp_zeros[0]) if len(dp_zeros) > 1 else float("nan")})
+
+    # Points (zero-corrected flow), excluding pump-off and stalled steps.
+    stall = t3["stall_threshold_ul_min"]
+    points = []
+    for run in runs:
+        for r in run["rows"]:
+            if r["duty_pct"] == 0:
+                continue
+            q = r["flow_mean"] - run["flow_zero"]
+            points.append({"run": run["name"], "duty_pct": r["duty_pct"], "v_eff": r["v_eff"],
+                           "flow": q, "flow_raw": r["flow_mean"], "flow_sd": r["flow_sd"],
+                           "dp": r["dp_mean"] - run["dp_zero"], "dp_sd": r["dp_sd"],
+                           "temp": r["fluid_temp_c"], "ripple_hz": r["ripple_hz"],
+                           "ripple_a": r["ripple_a_fft"], "ripple_a_minmax": r["ripple_a_minmax"],
+                           "air": r["air_samples"], "stalled": q < stall})
+
+    running = [p for p in points if not p["stalled"]]
+    stall_duty = max((p["duty_pct"] for p in points if p["stalled"]), default=None)
+    min_running = min((p["duty_pct"] for p in running), default=None)
+
+    # Fits: Q = a * V_eff + b, per run and pooled, for each range.
+    fits = []
+    for lo, hi in t3["fit_ranges_pct"]:
+        for label in [r["name"] for r in runs] + ["pooled"]:
+            sel = [p for p in running if lo <= p["duty_pct"] <= hi
+                   and (label == "pooled" or p["run"] == label)]
+            if len(sel) < 3:
+                continue
+            f = linfit([p["v_eff"] for p in sel], [p["flow"] for p in sel])
+            f.update(range_pct=f"{lo}-{hi}", run=label)
+            fits.append(f)
+    pooled = {f["range_pct"]: f for f in fits if f["run"] == "pooled"}
+    per_run = defaultdict(list)
+    for f in fits:
+        if f["run"] != "pooled":
+            per_run[f["range_pct"]].append(f)
+
+    # Flow sensor vs gravimetric at shared duty points (mean over runs).
+    grav = load_gravimetric(REPO_ROOT / t3["gravimetric_csv"], t3["gravimetric_density_g_ml"])
+    by_duty = defaultdict(list)
+    for p in points:
+        by_duty[round(p["duty_pct"], 3)].append(p)
+    compare = []
+    for duty in sorted(grav, reverse=True):
+        if duty not in by_duty:
+            continue
+        q_s = float(np.mean([p["flow"] for p in by_duty[duty]]))
+        q_g = float(np.mean(grav[duty]))
+        compare.append({"duty_pct": duty, "q_gravimetric": q_g,
+                        "q_gravimetric_sd": float(np.std(grav[duty], ddof=1)) if len(grav[duty]) > 1 else float("nan"),
+                        "q_sensor": q_s,
+                        "q_sensor_sd_between_runs": float(np.std([p["flow"] for p in by_duty[duty]], ddof=1)) if len(by_duty[duty]) > 1 else float("nan"),
+                        "error_pct": (q_s - q_g) / q_g * 100 if q_g > 0 else float("nan")})
+    cmp_ok = [c for c in compare if c["q_gravimetric"] > 0]
+    sensor_vs_grav = linfit([c["q_gravimetric"] for c in cmp_ok], [c["q_sensor"] for c in cmp_ok]) if len(cmp_ok) >= 3 else None
+    tol = cfg["bench"]["limits"]["flow_tolerance"] * 100
+
+    # Workbook T3 rows: duty point (mean over runs) closest to each target flow.
+    duty_means = []
+    for duty, ps in by_duty.items():
+        if all(p["stalled"] for p in ps):
+            continue
+        avg = lambda k: float(np.nanmean([p[k] for p in ps]))
+        duty_means.append({"duty_pct": duty, **{k: avg(k) for k in
+                           ("flow", "flow_sd", "dp", "dp_sd", "temp", "ripple_hz", "ripple_a", "ripple_a_minmax")},
+                           "air": int(sum(p["air"] for p in ps)), "n_runs": len(ps)})
+    matrix = []
+    for target in t3["matrix_targets_ul_min"]:
+        if not duty_means:
+            break
+        best = min(duty_means, key=lambda d: abs(d["flow"] - target))
+        matrix.append({"target_ul_min": target, **best,
+                       "within_5pct": abs(best["flow"] - target) / target <= 0.05})
+
+    # Write outputs.
+    out = Path(out_root) / f"T3_results_{datetime.now():%Y%m%d_%H%M%S}"
+    out.mkdir(parents=True)
+    _write_csv(out / "points.csv", points)
+    _write_csv(out / "fits.csv", fits)
+    _write_csv(out / "gravimetric_compare.csv", compare)
+    _write_csv(out / "matrix_rows.csv", matrix)
+
+    v_supply = runs[0]["meta"].get("v_supply")
+    model = None
+    main_range = "{}-{}".format(*t3["fit_ranges_pct"][0])
+    if main_range in pooled:
+        f = pooled[main_range]
+        model = {"system": system, "created": datetime.now().isoformat(timespec="seconds"),
+                 "runs": [r["name"] for r in runs], "fluid": "0.9% saline",
+                 "model": "Q_ul_min = slope_ul_min_per_v * V_eff + intercept_ul_min; V_eff = duty/100 * V_supply",
+                 "slope_ul_min_per_v": f["slope"], "intercept_ul_min": f["intercept"],
+                 "valid_duty_pct": t3["fit_ranges_pct"][0], "v_supply_during_fit": v_supply,
+                 "r2": f["r2"], "resid_sd_ul_min": f["resid_sd"],
+                 "stall_duty_pct": stall_duty, "min_running_duty_pct": min_running}
+        (out / "pump_curve.json").write_text(json.dumps(model, indent=2))
+        if save:
+            dest = REPO_ROOT / "config" / "calibration" / f"pump_curve_{system}.json"
+            dest.write_text(json.dumps(model, indent=2))
+            print(f"Saved pump model to {dest}")
+
+    report = _report(runs, pooled, per_run, compare, sensor_vs_grav, matrix, stall_duty,
+                     min_running, v_supply, tol, cfg)
+    (out / "report.md").write_text(report)
+    _plots(out, points, pooled, compare)
+    print(report)
+    print(f"\nResults in {out}")
+    return {"out": out, "pooled": pooled, "compare": compare, "matrix": matrix, "model": model,
+            "stall_duty": stall_duty, "sensor_vs_grav": sensor_vs_grav}
+
+
+def _write_csv(path, rows):
+    if not rows:
+        path.write_text("")
+        return
+    with open(path, "w", newline="") as f:
+        w = csv.DictWriter(f, list(rows[0].keys()))
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: (f"{v:.6g}" if isinstance(v, float) else v) for k, v in r.items()})
+
+
+def _report(runs, pooled, per_run, compare, svg, matrix, stall_duty, min_running, v_supply, tol, cfg):
+    L = ["# T3 results: pump duty sweep (0.9 % saline, room temperature)", "",
+         f"Runs: {', '.join(r['name'] for r in runs)}  |  V_supply = {v_supply} V  |  "
+         f"V_eff = duty/100 × V_supply", ""]
+    L += ["## Zeros (pump off)", "", "| Run | Flow zero (µL/min) | ΔP zero (Pa) | ΔP zero drift (Pa) |",
+          "|---|---|---|---|"]
+    L += [f"| {r['name']} | {r['flow_zero']:.2f} | {r['dp_zero']:.2f} | {r['dp_zero_drift']:.2f} |" for r in runs]
+    L += ["", "## Pump model: Q = a·V_eff + b (pooled over runs)", "",
+          "| Duty range | a (µL/min per V) | b (µL/min) | R² | Residual SD (µL/min) | Max |resid| | n | Run-to-run SD of a |",
+          "|---|---|---|---|---|---|---|---|"]
+    for rng, f in pooled.items():
+        slopes = [p["slope"] for p in per_run.get(rng, [])]
+        sd_a = f"{np.std(slopes, ddof=1):.2f}" if len(slopes) > 1 else "–"
+        L.append(f"| {rng} % | {f['slope']:.2f} | {f['intercept']:.1f} | {f['r2']:.5f} | "
+                 f"{f['resid_sd']:.2f} | {f['max_abs_resid_pct']:.1f} % | {f['n']} | {sd_a} |")
+    L += ["", f"Stall: highest duty with no flow = {stall_duty} %; lowest running duty = {min_running} %.", ""]
+    L += ["## Flow sensor vs gravimetric (same duty)", "",
+          "| Duty | Gravimetric (µL/min) | Sensor (µL/min) | Error | Within ±{:.0f} %? |".format(tol),
+          "|---|---|---|---|---|"]
+    for c in compare:
+        ok = "–" if c["q_gravimetric"] == 0 else ("yes" if abs(c["error_pct"]) <= tol else "**NO**")
+        err = "–" if c["q_gravimetric"] == 0 else f"{c['error_pct']:+.1f} %"
+        L.append(f"| {c['duty_pct']} % | {c['q_gravimetric']:.1f} | {c['q_sensor']:.1f} | {err} | {ok} |")
+    if svg:
+        L += ["", f"Sensor = {svg['slope']:.4f} × gravimetric + {svg['intercept']:.2f} µL/min "
+              f"(R² {svg['r2']:.5f}). Gain ≠ 1 or offset ≠ 0 shows sensor error or a loop difference "
+              f"(gravimetric was open outlet)."]
+    L += ["", "## Workbook T3 rows (closest duty point to each target; ΔP is zero-corrected)", "",
+          "| Target | Duty | Q mean | Q SD | Within ±5 %? | ΔP − zero | ΔP SD | Fluid T | Ripple f (Hz) | Ripple A (FFT) | A (max−min) | Air samples |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for m in matrix:
+        L.append(f"| {m['target_ul_min']} | {m['duty_pct']} % | {m['flow']:.1f} | {m['flow_sd']:.2f} | "
+                 f"{'yes' if m['within_5pct'] else 'no'} | {m['dp']:.1f} | {m['dp_sd']:.2f} | {m['temp']:.2f} | "
+                 f"{m['ripple_hz']:.2f} | {m['ripple_a']:.3f} | {m['ripple_a_minmax']:.3f} | {m['air']} |")
+    L += ["", "Notes: the AMS5915-0100-D clips below zero, so ΔP zero SD reads low. "
+          "Ripple f is only valid if the sample rate is ≥ 10× f (see step_summary.csv sample_hz)."]
+    return "\n".join(L)
+
+
+def _plots(out, points, pooled, compare):
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        return
+    fig, ax = plt.subplots(1, 2, figsize=(11, 4))
+    for run in sorted({p["run"] for p in points}):
+        ps = [p for p in points if p["run"] == run]
+        ax[0].plot([p["v_eff"] for p in ps], [p["flow"] for p in ps], ".", label=run)
+    for rng, f in pooled.items():
+        lo, hi = (float(x) for x in rng.split("-"))
+        v = [p["v_eff"] for p in points if lo <= p["duty_pct"] <= hi]
+        if v:
+            xs = np.linspace(min(v), max(v), 2)
+            ax[0].plot(xs, f["slope"] * xs + f["intercept"], "-", label=f"fit {rng} %")
+    ax[0].set_xlabel("V_eff (V)"); ax[0].set_ylabel("Q (µL/min)"); ax[0].legend(fontsize=7)
+    ax[0].set_title("Pump flow vs drive voltage")
+    c = [x for x in compare if x["q_gravimetric"] > 0]
+    ax[1].plot([x["q_gravimetric"] for x in c], [x["q_sensor"] for x in c], "o")
+    if c:
+        m = max(x["q_gravimetric"] for x in c)
+        ax[1].plot([0, m], [0, m], "k--", lw=0.8)
+    ax[1].set_xlabel("Gravimetric Q (µL/min)"); ax[1].set_ylabel("SLF3S Q (µL/min)")
+    ax[1].set_title("Flow sensor vs gravimetric")
+    fig.tight_layout()
+    fig.savefig(out / "t3_plots.png", dpi=150)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("runs", nargs="+")
+    p.add_argument("--system", default="A")
+    p.add_argument("--save", action="store_true", help="write config/calibration/pump_curve_<system>.json")
+    a = p.parse_args(argv)
+    analyse(a.runs, a.system, a.save)
+
+
+if __name__ == "__main__":
+    main()
