@@ -1,11 +1,18 @@
-# MicroFlow (µ-Flow) Payload — Code Architecture (Proposal, rev B)
+# MicroFlow (µ-Flow) Payload — Code Architecture (Proposal, rev C)
 
 Status: **design proposal, no code yet.** Lean SE phase: **Phase 1→2 (software
 requirements and architecture), heading to Gate 1 (SRR).**
 Sources: TEDP (Coathup 2026, final), `Microflow2_bench_test_matrix_2026-12-01.xlsx`,
 `Lean_Systems_Engineering_Framework.md`.
 
-Rev B applies the Lean SE framework to rev A. Step 1 questioned the
+**Rev C (2026-12-03), decisions by Bryan:**
+* **Fluid: 0.9 % saline only.** Blood and mucus modes are deferred (SW-04, SW-05, T3b, flight_blood/mucus configs).
+* **#1 benchmark: characterize flow at room temperature** (T3 with a gravimetric reference).
+* **Bench data cut line moves to 2026-12-07.**
+* **Pi 4 Model B. Flow sensor: Sensirion SLF3S-1300F** (for now).
+* **Heater and thermocouple ADC: stretch goal** (T5, C09).
+
+Rev B applied the Lean SE framework to rev A. Step 1 questioned the
 requirements, and Step 2 deleted or merged 16 of 58 proposed items (logged in
 §9 and in `DELETE_LOG.md`). Automation (Step 5) is held back until Phase 4.
 
@@ -15,12 +22,13 @@ requirements, and Step 2 deleted or merged 16 of 58 proposed items (logged in
 
 | # | Decision | Default taken | Owner |
 |---|----------|---------------|-------|
-| D1 | Flight computer | Raspberry Pi 4 Model B, two identical systems **A** and **B**, one codebase, system chosen by config (README says Pi Zero 2W) | Bryan |
+| D1 | Flight computer | **Decided:** Raspberry Pi 4 Model B, systems **A** and **B**, one codebase, system chosen by config | Bryan |
 | D2 | Languages | Python on the Pi; MATLAB kept for the T7 tracker and the FFT/PSD vibration scripts | Bryan / Eveliina |
-| D3 | ITO heater | Bench only (T5). **Not in flight config.** The TEDP hazard sheet says no heat source in flight. **One-way door: needs a TEDP change to fly it.** | Bryan |
-| D4 | Flow sensor model | Driver supports SLF3S-0600F and SLF3S-4000B by a config scale factor (matrix and TEDP disagree) | Bryan |
+| D3 | ITO heater | **Decided: stretch goal**, bench only (T5); not in flight config (TEDP: no heat source in flight; one-way door) | Bryan |
+| D4 | Flow sensor model | **Decided: SLF3S-1300F for now.** The driver reads the model and scale factor from config, so the 0600F/4000B can be swapped in without code changes. See risk R1. | Bryan |
 | D5 | ADXL355 bus | SPI (the PMDZ board is SPI); the TEDP says all I²C | Bryan |
-| D6 | Thermocouple reader (T5) | External logger CSV, unless an amplifier board is fitted | Bryan |
+| D6 | Thermocouple reader (T5) | **Decided: the ADC Bryan has, as a stretch goal.** Its driver is written only after the core tests pass. | Bryan |
+| D8 | Test fluid | **Decided: 0.9 % saline.** Workbook Inputs: density +6.4 kg/m³, viscosity × 1.02 (approximate; weighing a known volume is better, and T3's gravimetric runs give it for free) | Bryan |
 | D7 | Bench numbers source of truth | **The bench-matrix workbook.** Python produces only its yellow input cells (means, SDs, times); the workbook keeps computing gain, R_hyd, τw, etc. | Bryan |
 
 ---
@@ -35,8 +43,9 @@ Only the requirements that drive the software are listed. Full matrix:
 | SW-01 | Log flow, ΔP, fluid T, accel (ADXL355 + BNO055), baro, pump command, all on one time base | Bryan | TEDP §7, §10 | Keep | T: C-tests, I01 |
 | SW-02 | Record chip video at **10 fps**, frames timestamped on the same time base | Bryan | TEDP §7 | Keep 10 fps. **1080p questioned:** at 35–45 µm beads, check whether 720p resolves them, which halves storage and CPU. Decide in C09. | T: C09, I01 |
 | SW-03 | Drive the pump to a flow setpoint within ±5 % | Bryan | Matrix (sensor accuracy) | Keep | T: C07, T3, T4 |
-| SW-04 | Blood mode: 250 µL/min with 1–2 Hz sinusoidal pulse | Melanie / Bryan | TEDP §8.1 | Keep. **Not verified by any matrix test → add T3b.** | T: T3b |
-| SW-05 | Mucus mode: **5 µL/min continuous** | Melanie / Bryan | TEDP §8.1 | **Questioned. Likely cannot be met:** the pump stalls near 150 µL/min (matrix T4) and 5 µL/min is 0.25 % of the flow sensor's full scale. Options: duty-cycled pulses, or a higher setpoint. **Open; blocks the mucus flight config.** | T: T4-style test at the chosen setting |
+| SW-04 | ~~Blood mode: 250 µL/min with 1–2 Hz pulse~~ | Melanie / Bryan | TEDP §8.1 | **Deferred (rev C)**: saline only for now. `pump_control` keeps the sine waveform, so nothing blocks it later. | — |
+| SW-05 | ~~Mucus mode: 5 µL/min~~ | Melanie / Bryan | TEDP §8.1 | **Deferred (rev C).** Still flagged: below the pump stall point and the sensor's useful range. | — |
+| SW-13 | **Measure flow with the SLF3S-1300F against a gravimetric reference at room temperature, 150–1700 µL/min, with stated error per setpoint** | Bryan | Rev C, benchmark #1 | Keep. Errors stay ≤ 5 % unless the sensor's low-flow spec says otherwise, in which case use a correction curve (R1). | T: C02, T3 |
 | SW-06 | Run autonomously from power-on for ≥ 75 min, with no screen or network | Bryan | TEDP §10.5 | Keep | D: I02 |
 | SW-07 | Shut down safely (pump off, files closed) on fault or low storage | Bryan | TEDP §14, P6 | Keep. Simplified: no fault recovery, go straight to SAFE. | T: unit + I02 |
 | SW-08 | Identify clean µg windows: all axes < ±0.005 g for ≥ 4 s | Eveliina | TEDP §7 success criterion | Keep, **post-flight only.** Live detection is deleted: the flight program records continuously and never acts on phase, so live detection would add risk and no value. | A: post-flight script on I02 data |
@@ -58,10 +67,9 @@ MicroFlow/
 ├── config/                    ── every number lives here, once ──
 │   ├── system_A.yaml            Pins, bus addresses, sensor model/scale, calibration file paths
 │   ├── system_B.yaml
-│   ├── flight_blood.yaml        Waveform, rates, camera settings
-│   ├── flight_mucus.yaml        (blocked by SW-05)
-│   ├── bench.yaml               T1–T7 setpoints, durations, limits (one file, not seven)
-│   └── calibration/             pump_curve_A.csv, pump_curve_B.csv (written by C07)
+│   ├── flight_saline.yaml       Constant flow, rates, camera settings (blood/mucus deferred)
+│   ├── bench.yaml               T1–T7 setpoints, durations, limits; fluid = saline (one file, not seven)
+│   └── calibration/             pump_curve_A/B.csv (C07), flow_correction_A/B.csv (T3 gravimetric)
 │
 ├── microflow/                 ── Python package that runs on the Pi ──
 │   ├── config.py                Load + validate YAML; merge system + mode
@@ -235,7 +243,7 @@ Usage: `python -m tests.components.c02_flow --system A`.
 | C06 | `c06_baro.py` | BMP388 | ID; 60 s plausible P, T | In room range | SW-01 |
 | C07 | `c07_pump.py` | TB6612 + pump | Duty steps 0→100 %, flow at each → `pump_curve_X.csv`; stall duty | Monotonic; stall recorded | SW-03, SW-05 |
 | C08 | `c08_camera.py` | Microscope + LED | 60 s at 10 fps (1080p and 720p): dropped frames, timestamp jitter, MB/min; LED on/off changes brightness | ≤ 1 % drops | SW-02 |
-| C09 | `c09_heater.py` | Heater + thermocouples | Short low-duty pulse; temperature rises; cutoff trips at a test limit | Cutoff works | SW-11 |
+| C09 *(stretch)* | `c09_heater.py` | Heater + thermocouples via ADC | Short low-duty pulse; temperature rises; cutoff trips at a test limit | Cutoff works | SW-11 |
 
 ---
 
@@ -251,10 +259,10 @@ already computes every white cell**, so those calculations are not written again
 |------|--------|---------|------------------------------------|
 | T1 ΔP sensor | `t1_dp.py` | 120 s zero; prompts 5/10/20/50/90 mm up then down, 30 s each | Zero mean/SD; up/down mean/SD per head |
 | T2 Geometry | — **(deleted)** | Microscope measurements typed straight into the T2 sheet | — |
-| T3 Flow sweep | `t3_sweep.py` | 10 s fast burst; 150→1700→150 µL/min; settle 60 s, log 120 s, closed loop to ±5 %; 60 s pump-off at both ends; gravimetric start/stop marks | Q mean/SD, ΔP mean/SD, ΔP zero, fluid T, ripple f and A (`ripple.py`), air flag; sensor mean during each collection |
-| T3b Pulsatile (new) | `t3b_pulse.py` | 250 µL/min + 1 Hz and 2 Hz sine, 120 s each | Commanded vs measured f and A in flow and ΔP |
+| **T3 Flow sweep — benchmark #1** | `t3_sweep.py` | 10 s fast burst; 150→1700→150 µL/min; settle 60 s, log 120 s, closed loop to ±5 %; 60 s pump-off at both ends; gravimetric start/stop marks Q mean/SD, ΔP mean/SD, ΔP zero, fluid T, ripple f and A (`ripple.py`), air flag; sensor mean during each collection. **Gravimetric runs are required in rev C, not optional:** they are the only flow reference for the 1300F. 3 repeats at every setpoint; produces `flow_correction_X.csv`. |
+| ~~T3b Pulsatile~~ *(deferred, rev C)* | `t3b_pulse.py` | 250 µL/min + 1 Hz and 2 Hz sine, 120 s each | Commanded vs measured f and A in flow and ΔP |
 | T4 Baseline | `t4_baseline.py` | 5 starts × {150, 250}: 30 s off, start, 5 min | Time to ±5 %, 5 min mean/SD, first/last 30 s, stall Y/N |
-| T5 Heater | `t5_heater.py` | Flow 150; PID to 37 °C; 15 min hold; 45 °C cutoff; 1 Hz | Time to 37 ± 0.5 °C, hold min/max, outlet T, mean duty |
+| T5 Heater *(stretch)* | `t5_heater.py` | Flow 150; PID to 37 °C; 15 min hold; 45 °C cutoff; 1 Hz | Time to 37 ± 0.5 °C, hold min/max, outlet T, mean duty |
 | T6 Inertial/env | `t6_inertial.py` | System B; 10 min rest; 6 orientation prompts × 1 min; 10 min BMP388 beside a reference | Per-axis mean (g)/SD (mg) for ADXL355 and BNO055; up/down means; BMP388 means |
 | T7 Tracers | `t7_video.py` | 60 s video at 150 and 500 µL/min, with frame timestamps | Measured Q and T; video file name → MATLAB tracker gives tracks, speed, SD |
 
@@ -336,11 +344,32 @@ that about 10 % come back, and if none do, the deletion wasn't deep enough.
 
 ---
 
-## 10. Build order (fastest path to hardware data, P5)
+### Rev C deletion review
 
-1. `config.py`, `run.py`, `drivers/base.py` + `sim.py`, unit tests.
-2. Real drivers, one at a time, each with its component test (C01–C09).
-3. `pump_control.py` + C07 (pump curve), which unblocks T3/T4 and decides SW-05.
-4. Bench acquire scripts + `reduce.py`, checked against the example row in the matrix.
-5. `sensor_hub`, `video` → I01.
-6. `flight.py` + systemd → I02 → Gate 4 (FRR).
+| Item | Decision | Added back? |
+|------|----------|-------------|
+| `flight_blood.yaml`, `flight_mucus.yaml` | Replaced by `flight_saline.yaml` | ↩ expected later |
+| SW-04, SW-05, T3b | Deferred | ↩ expected later |
+| C09, T5, heater/ADC drivers | Moved to stretch | ↩ if time allows |
+
+## 10. Priorities to 2026-12-07 (fastest path to the flow benchmark, P5)
+
+| # | Deliverable | Gives |
+|---|-------------|-------|
+| 1 | `config.py`, `run.py`, `drivers/base.py`, `sim.py`, unit tests | Everything runs on a laptop |
+| 2 | `flow_slf3s.py` (1300F) + **C02**; `pump_tb6612.py` + **C07** pump curve | Flow can be read and set |
+| 3 | `dp_ams5915.py` + **C03**, `reduce.py`, `ripple.py` | ΔP and analysis |
+| 4 | **T3 flow sweep + gravimetric** → **benchmark #1** | Flow characterization at room temperature |
+| 5 | **T1** ΔP check, **T4** baseline, **T2** (typed in the sheet) | Rest of priority 1–2 |
+| 6 | ADXL355/BNO055/BMP388 drivers + C04–C06 → **T6** (system B, can run in parallel) | Inertial benchmarks |
+| 7 | `camera.py` + C08 → **T7**, then `sensor_hub`, `video` → **I01** | Pump + camera + sensors together |
+| 8 | `flight.py` (saline) + systemd → **I02** → Gate 4 | Flight program |
+| Stretch | ADC driver + C09 → **T5** heater | |
+
+## 11. Risks (top items; full register in `docs/risks.md`)
+
+| ID | Risk | L × C | Mitigation |
+|----|------|-------|------------|
+| R1 | The SLF3S-1300F is a high-range part, so 150–1700 µL/min sits at the bottom of its range, where its zero offset can be a large share of the reading | 4 × 4 | C02 measures the zero offset with flow stopped; T3 gravimetric gives a correction curve; check the datasheet's low-flow accuracy before T3 |
+| R2 | The pump stalls near 150 µL/min | 3 × 3 | C07 finds the stall duty; T4 measures repeatability |
+| R3 | Saline density/viscosity are approximate | 2 × 2 | Gravimetric runs give density from mass of a timed volume |

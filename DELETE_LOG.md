@@ -5,3 +5,4 @@ Every file, folder, requirement or significant block of code removed from this r
 | Date | What was deleted | Why | Added back? | Commit |
 |------|------------------|-----|-------------|--------|
 | 2026-12-03 | 16 design items from architecture rev A (nothing coded yet) | Lean SE deletion review; full table in `docs/ARCHITECTURE.md` §9 | 3 expected (thermocouple driver, fluid_props, geometry); matrix export deferred to Phase 4 | (this commit) |
+| 2026-12-03 | Rev C: blood/mucus flight configs, SW-04, SW-05, T3b deferred; heater (T5, C09, ADC driver) moved to stretch | Bryan: saline only for now; flow at room temperature is benchmark #1 | All expected back later | (rev C commit) |
