@@ -1,5 +1,9 @@
 """T3 (rev 2): pump duty sweep that repeats the gravimetric test points.
 
+Loop: pump -> SLF3S-1300F -> AMS (dp_in) -> PDMS chip -> AMS (dp_out) -> pump.
+Logs flow, fluid temperature, air flag, dp_in, dp_out and chip dP (dp_in - dp_out).
+Run tests.bench.t3_pretest first.
+
 Each run, descending (pump never restarts from rest near stall):
   pump off (zero) -> 100, 80, 60, 40, 30 % -> 25.0 ... 15.0 % in 0.5 % steps
   -> 14.75 ... 13.9 % (near stall) -> pump off (zero drift)
@@ -23,7 +27,8 @@ from microflow.run import DATA_ROOT, Run
 from microflow.sensor_hub import SAMPLE_HEADER, RunningStats, SensorHub
 
 STEP_HEADER = ["step", "segment", "duty_pct", "v_eff", "t_start_s", "t_log_start_s", "t_end_s",
-               "n_log", "flow_mean", "flow_sd", "dp_mean", "dp_sd", "air_samples", "dp_floor_samples"]
+               "n_log", "flow_mean", "flow_sd", "dp_in_mean", "dp_out_mean", "dp_chip_mean",
+               "dp_chip_sd", "air_samples", "dp_in_floor", "dp_out_floor"]
 
 
 @dataclass
@@ -57,7 +62,7 @@ def run_once(cfg, steps, args, repeat_no, resume_at=0, data_root=DATA_ROOT) -> s
             "sim": args.sim, "quick": args.quick, "repeat": repeat_no, "resume_at": resume_at,
             "v_supply": v_supply, "pwm_hz": sys_cfg["pump"]["pwm_hz"],
             "flow_sensor": {**sys_cfg["flow_sensor"], **getattr(dev["flow"], "info", {})},
-            "dp_sensor": sys_cfg["dp_sensor"], "pump": sys_cfg["pump"],
+            "dp_sensors": sys_cfg["dp_sensors"], "pump": sys_cfg["pump"],
             "target_hz": sys_cfg["sampling"]["target_hz"],
             "steps": [s.__dict__ for s in steps]}
     run = Run("T3", "sweep", sys_cfg["system"], clock, meta=meta, data_root=data_root)
@@ -79,18 +84,23 @@ def run_once(cfg, steps, args, repeat_no, resume_at=0, data_root=DATA_ROOT) -> s
             hub.run_for(st.log_s, st.index, "log", stats)
             t_end = clock.now()
             fm, fsd = stats.mean_sd("flow")
-            dm, dsd = stats.mean_sd("dp")
+            din, _ = stats.mean_sd("dp_in")
+            dout, _ = stats.mean_sd("dp_out")
+            dm, dsd = stats.mean_sd("dp_chip")
             step_csv.write([st.index, st.segment, f"{st.duty_pct:.2f}",
                             f"{st.duty_pct / 100 * v_supply:.4f}", f"{t_start:.3f}",
                             f"{t_log:.3f}", f"{t_end:.3f}", stats.n, f"{fm:.3f}", f"{fsd:.3f}",
-                            f"{dm:.3f}", f"{dsd:.3f}", stats.air, stats.floor])
+                            f"{din:.3f}", f"{dout:.3f}", f"{dm:.3f}", f"{dsd:.3f}", stats.air,
+                            stats.floor["dp_in"], stats.floor["dp_out"]])
             warn = []
             if stats.air:
                 warn.append(f"AIR-IN-LINE x{stats.air}")
+            if st.duty_pct > 0 and stats.floor["dp_out"] > 0.05 * stats.n:
+                warn.append("dp_out CLIPPED")
             if st.duty_pct > 0 and not math.isnan(fm) and fm < cfg["bench"]["t3"]["stall_threshold_ul_min"]:
                 warn.append("STALLED")
             print(f"[{st.index:3d}/{len(steps) - 1}] {st.segment:10s} duty {st.duty_pct:6.2f}%  "
-                  f"Q {fm:8.1f} ± {fsd:5.1f} uL/min  dP {dm:7.1f} ± {dsd:4.1f} Pa  n={stats.n}"
+                  f"Q {fm:8.1f} ± {fsd:5.1f} uL/min  in {din:6.1f} out {dout:6.1f} chip {dm:6.1f} Pa  n={stats.n}"
                   + ("  " + " ".join(warn) if warn else ""))
             if stats.air:
                 run.event(f"air-in-line flagged in {stats.air} samples at step {st.index}")

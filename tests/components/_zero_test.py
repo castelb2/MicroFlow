@@ -1,22 +1,22 @@
 """Shared pump-off logging for C02/C03: record N seconds, print mean/SD, save a run folder."""
-import math
-
 from microflow import config
 from microflow.hardware import close_all, open_hardware
 from microflow.run import DATA_ROOT, Run
 from microflow.sensor_hub import SAMPLE_HEADER, RunningStats, SensorHub
 
 
-def zero_test(test_id: str, key: str, seconds: float, system: str, sim: bool, data_root=DATA_ROOT):
-    """key: 'flow' or 'dp'. The pump is opened only to hold it off. Returns (stats, run folder)."""
+def zero_test(test_id: str, keys, seconds: float, system: str, sim: bool, data_root=DATA_ROOT):
+    """keys: devices to log, e.g. ("flow",) or ("dp_in", "dp_out"). The pump is opened only to
+    hold it off. Returns (stats, status, run folder)."""
     cfg = config.load(system)
-    clock, dev = open_hardware(cfg, sim=sim, need=("pump", key))
+    clock, dev = open_hardware(cfg, sim=sim, need=("pump", *keys))
     dev["pump"].stop()
-    meta = {"sim": sim, "sensor": cfg["system"]["flow_sensor" if key == "flow" else "dp_sensor"],
-            "info": getattr(dev[key], "info", {})}
-    run = Run(test_id, f"{key}_zero", cfg["system"]["system"], clock, meta=meta, data_root=data_root)
-    hub = SensorHub(clock, {key: dev[key], "pump": dev["pump"]}, run.csv("samples.csv", SAMPLE_HEADER),
-                    cfg["system"]["sampling"]["target_hz"])
+    sys_cfg = cfg["system"]
+    meta = {"sim": sim, "sensors": {k: (sys_cfg["flow_sensor"] if k == "flow" else sys_cfg["dp_sensors"][k])
+                                    for k in keys},
+            "info": {k: getattr(dev[k], "info", {}) for k in keys}}
+    run = Run(test_id, "zero", sys_cfg["system"], clock, meta=meta, data_root=data_root)
+    hub = SensorHub(clock, dev, run.csv("samples.csv", SAMPLE_HEADER), sys_cfg["sampling"]["target_hz"])
     stats = RunningStats()
     status = "ok"
     print(f"{test_id}: pump off, loop full and still; logging {seconds:.0f} s ...")
@@ -27,9 +27,13 @@ def zero_test(test_id: str, key: str, seconds: float, system: str, sim: bool, da
     finally:
         close_all(dev)
         run.close(status)
-    m, sd = stats.mean_sd(key)
-    rate = stats.n / seconds if seconds else math.nan
-    print(f"  samples {stats.n} ({rate:.0f} Hz), mean {m:.3f}, SD {sd:.3f}, "
-          f"air-in-line {stats.air}, dP at floor {stats.floor}, i2c errors {hub.errors}")
+    print(f"  samples {stats.n} ({stats.n / seconds:.0f} Hz), i2c errors {hub.errors}, air-in-line {stats.air}")
+    for k in keys:
+        m, sd = stats.mean_sd(k)
+        extra = f", at sensor zero {stats.floor_fraction(k):.0%}" if k in stats.floor else ""
+        print(f"  {k:7s} mean {m:9.3f}  SD {sd:7.3f}{extra}")
+    if "dp_in" in keys and "dp_out" in keys:
+        m, sd = stats.mean_sd("dp_chip")
+        print(f"  chip dP (dp_in - dp_out) at rest {m:.2f} Pa  (non-zero = taps at different heights or offsets)")
     print(f"  saved {run.folder}")
     return stats, status, run.folder

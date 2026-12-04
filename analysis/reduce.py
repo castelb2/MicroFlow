@@ -10,9 +10,9 @@ from pathlib import Path
 import numpy as np
 
 SUMMARY_HEADER = ["step", "segment", "duty_pct", "v_eff", "n", "flow_mean", "flow_sd",
-                  "dp_mean", "dp_sd", "fluid_temp_c", "ripple_hz", "ripple_a_fft",
-                  "ripple_a_minmax", "air_samples", "dp_floor_samples", "i2c_errors",
-                  "sample_hz"]
+                  "dp_in_mean", "dp_in_sd", "dp_out_mean", "dp_out_sd", "dp_chip_mean", "dp_chip_sd",
+                  "fluid_temp_c", "ripple_hz", "ripple_a_fft", "ripple_a_minmax", "air_samples",
+                  "dp_in_floor", "dp_out_floor", "i2c_errors", "sample_hz"]
 
 
 def read_csv(path: Path) -> dict:
@@ -68,9 +68,11 @@ def summarize(run_folder) -> list:
     t = _num(s["t_s"])
     step = _num(s["step"]).astype(int)
     phase = np.array(s["phase"])
-    flow, dp = _num(s["flow_ul_min"]), _num(s["dp_pa"])
+    flow = _num(s["flow_ul_min"])
+    dp = {k: _num(s[f"{k}_pa"]) for k in ("dp_in", "dp_out", "dp_chip")}
     ftemp = _num(s["flow_temp_c"])
-    air, floor = _num(s["air_in_line"]), _num(s["dp_at_floor"])
+    air = _num(s["air_in_line"])
+    floor = {k: _num(s[f"{k}_floor"]) for k in ("dp_in", "dp_out")}
     err = np.array([bool(e) for e in s["i2c_error"]])
     rows = []
     for i, idx in enumerate(_num(st["step"]).astype(int)):
@@ -84,10 +86,12 @@ def summarize(run_folder) -> list:
             "step": idx, "segment": st["segment"][i], "duty_pct": duty,
             "v_eff": duty / 100 * v_supply, "n": int(m.sum()),
             "flow_mean": np.nanmean(flow[m]), "flow_sd": np.nanstd(flow[m], ddof=1),
-            "dp_mean": np.nanmean(dp[m]), "dp_sd": np.nanstd(dp[m], ddof=1),
+            **{f"{k}_{stat}": fn(dp[k][m]) for k in dp
+               for stat, fn in (("mean", np.nanmean), ("sd", lambda x: np.nanstd(x, ddof=1)))},
             "fluid_temp_c": np.nanmean(ftemp[m]), "ripple_hz": f_hz, "ripple_a_fft": a_fft,
             "ripple_a_minmax": a_mm, "air_samples": int(np.nansum(air[m])),
-            "dp_floor_samples": int(np.nansum(floor[m])), "i2c_errors": int(err[m].sum()),
+            "dp_in_floor": int(np.nansum(floor["dp_in"][m])),
+            "dp_out_floor": int(np.nansum(floor["dp_out"][m])), "i2c_errors": int(err[m].sum()),
             "sample_hz": (m.sum() - 1) / span if span > 0 else np.nan,
         })
     with open(folder / "step_summary.csv", "w", newline="") as f:

@@ -36,9 +36,9 @@ def main(argv=None) -> bool:
         close_all(dev)
         run.close(status)
     q, sd = stats.mean_sd("flow")
-    dp, _ = stats.mean_sd("dp")
+    dp, _ = stats.mean_sd("dp_chip")
     expected = pump_curve(a.duty)
-    print(f"duty {a.duty}%: flow {q:.1f} ± {sd:.1f} uL/min (gravimetric ~{expected:.0f}), dP {dp:.1f} Pa, "
+    print(f"duty {a.duty}%: flow {q:.1f} ± {sd:.1f} uL/min (gravimetric ~{expected:.0f}), chip dP {dp:.1f} Pa, "
           f"air {stats.air}")
     if q < 0:
         print("  Flow is negative: set pump.reverse: true in config/system_A.yaml, or swap the sensor.")

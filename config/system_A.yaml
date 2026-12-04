@@ -10,13 +10,29 @@ flow_sensor:
                              # (SLF3S-0600F would be 10 per uL/min.)
   counts_per_deg_c: 200.0
 
-dp_sensor:
-  model: AMS5915-0100-D
-  address: 0x28
-  p_min_mbar: 0.0
-  p_max_mbar: 100.0
-  counts_min: 1638           # 10 % of 14-bit span = p_min
-  counts_max: 14745          # 90 % of 14-bit span = p_max
+# Flow loop: pump -> SLF3S -> AMS (dp_in) -> PDMS chip -> AMS (dp_out) -> pump
+# Each AMS5915 measures its tap against room air (+ port on the fluid, - port open).
+# Chip dP = dp_in - dp_out. Both parts answer at 0x28, so they sit on separate buses:
+#   bus 1 = GPIO2/3 (SDA/SCL);  bus 3 = GPIO4/5 via "dtoverlay=i2c3,pins_4_5" (needs pull-ups).
+dp_sensors:
+  dp_in:
+    model: AMS5915-0100-D
+    position: chip inlet (after the flow sensor)
+    bus: 1
+    address: 0x28
+    p_min_mbar: 0.0
+    p_max_mbar: 100.0
+    counts_min: 1638         # 10 % of 14-bit span = p_min
+    counts_max: 14745        # 90 % of 14-bit span = p_max
+  dp_out:
+    model: AMS5915-0100-D
+    position: chip outlet (before the pump)
+    bus: 3
+    address: 0x28
+    p_min_mbar: 0.0
+    p_max_mbar: 100.0
+    counts_min: 1638
+    counts_max: 14745
 
 pump:
   driver: TB6612
@@ -29,4 +45,4 @@ pump:
   supply_v: 7.4              # TB6612 VM. Pump is rated 6 V: 100 % duty exceeds it.
 
 sampling:
-  target_hz: 200             # combined flow + dP polling rate
+  target_hz: 200             # combined polling rate: flow + both dP sensors

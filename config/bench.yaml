@@ -14,6 +14,23 @@ t3:
   gravimetric_density_g_ml: 1.0   # as used in the gravimetric sheet (water)
   quick: {settle_s: 2, log_s: 3, zero_s: 5}
 
+t3_pretest:
+  zero_s: 20                 # pump off, loop full and still
+  sweep_pct: [60, 30, 20]    # descending, pump never started near stall
+  settle_s: 5
+  log_s: 10
+  stop_s: 10                 # after pump off, flow must fall below stop_flow_ul_min
+  check_duty_pct: 30         # point used for the direction / expected-flow checks
+  expected_flow_tol: 0.15    # vs gravimetric at the same duty
+  max_flow_zero_ul_min: 5
+  stop_flow_ul_min: 10
+  max_level_offset_pa: 10    # |dp_in - dp_out| at rest; 1 cm height ~ 98 Pa
+  temp_range_c: [15, 35]
+  min_sample_hz: 100
+  max_floor_fraction: 0.05   # share of samples clipped at the sensor's zero
+  max_r_hyd_cv: 0.20         # chip dP / Q should be ~constant across the sweep
+  model_r_hyd_pa_s_m3: 3.16e+10  # paper model (workbook Inputs), for comparison only
+
 limits:
   dp_zero_sd_pa: 1.7
   flow_tolerance: 0.05
