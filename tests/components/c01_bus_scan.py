@@ -26,7 +26,8 @@ def main(argv=None) -> bool:
         except (FileNotFoundError, OSError) as e:
             print(f"bus {bus_num}: cannot open /dev/i2c-{bus_num} ({e})")
             if bus_num != 1:
-                print("  enable it: add 'dtoverlay=i2c3,pins_4_5' to /boot/firmware/config.txt and reboot")
+                print("  enable it: 'dtoverlay=i2c3,pins_4_5' (no spaces) under [all] at the end of")
+                print("  /boot/firmware/config.txt, then reboot. Test now: sudo dtoverlay i2c3 pins_4_5")
             for addr, name in want.items():
                 print(f"  FAIL  {name} at 0x{addr:02X}")
             ok = False
@@ -34,11 +35,16 @@ def main(argv=None) -> bool:
         with bus:
             found = []
             for addr in range(0x03, 0x78):
-                try:
-                    bus.i2c_rdwr(i2c_msg.read(addr, 1))
-                    found.append(addr)
-                except OSError:
-                    pass
+                # Sensirion parts (SLF3S) may NACK a read while idle, so also try a
+                # quick write, as i2cdetect does.
+                for probe in (lambda: bus.i2c_rdwr(i2c_msg.read(addr, 1)),
+                              lambda: bus.write_quick(addr)):
+                    try:
+                        probe()
+                        found.append(addr)
+                        break
+                    except OSError:
+                        pass
         print(f"bus {bus_num}: answering " + (" ".join(f"0x{x:02X}" for x in found) or "none"))
         for addr, name in want.items():
             hit = addr in found
