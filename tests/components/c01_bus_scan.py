@@ -26,8 +26,9 @@ def main(argv=None) -> bool:
         except (FileNotFoundError, OSError) as e:
             print(f"bus {bus_num}: cannot open /dev/i2c-{bus_num} ({e})")
             if bus_num != 1:
-                print("  enable it: 'dtoverlay=i2c3,pins_4_5' (no spaces) under [all] at the end of")
-                print("  /boot/firmware/config.txt, then reboot. Test now: sudo dtoverlay i2c3 pins_4_5")
+                print("  enable it: 'dtoverlay=i2c-gpio,bus=3,i2c_gpio_sda=4,i2c_gpio_scl=5' (no spaces)")
+                print("  under [all] at the end of /boot/firmware/config.txt, then reboot.")
+                print("  Test now: sudo dtoverlay i2c-gpio bus=3 i2c_gpio_sda=4 i2c_gpio_scl=5")
             for addr, name in want.items():
                 print(f"  FAIL  {name} at 0x{addr:02X}")
             ok = False

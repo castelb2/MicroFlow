@@ -9,7 +9,7 @@ STEP 1 - PI SETUP (type in the terminal, Ctrl+Alt+T)
    (if that file is empty/new, exit and use /boot/config.txt instead)
    Arrow down to the very bottom and add these two lines:
      dtparam=i2c_arm_baudrate=400000
-     dtoverlay=i2c3,pins_4_5
+     dtoverlay=i2c-gpio,bus=3,i2c_gpio_sda=4,i2c_gpio_scl=5
    If any line says  dtoverlay=w1-gpio  put a # in front of it.
    Save: Ctrl+O, Enter.  Exit: Ctrl+X.
 

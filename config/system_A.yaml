@@ -13,7 +13,7 @@ flow_sensor:
 # Flow loop: pump -> SLF3S -> AMS (dp_in) -> PDMS chip -> AMS (dp_out) -> pump
 # Each AMS5915 measures its tap against room air (+ port on the fluid, - port open).
 # Chip dP = dp_in - dp_out. Both parts answer at 0x28, so they sit on separate buses:
-#   bus 1 = GPIO2/3 (SDA/SCL);  bus 3 = GPIO4/5 via "dtoverlay=i2c3,pins_4_5" (needs pull-ups).
+#   bus 1 = GPIO2/3 (SDA/SCL);  bus 3 = GPIO4/5 via "dtoverlay=i2c-gpio,bus=3,i2c_gpio_sda=4,i2c_gpio_scl=5" (software I2C, works on every Pi model; needs pull-ups).
 dp_sensors:
   dp_in:
     model: AMS5915-0100-D
