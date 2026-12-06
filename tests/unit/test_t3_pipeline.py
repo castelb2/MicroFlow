@@ -58,3 +58,12 @@ def test_fit_recovers_gravimetric_curve(sim_runs):
     shared = [c for c in res["compare"] if c["q_gravimetric"] > 0 and c["duty_pct"] >= 15]
     assert shared and all(abs(c["error_pct"]) < 5 for c in shared)
     assert (res["out"] / "report.md").exists()
+
+
+def test_sweep_without_dp_sensors(tmp_path):
+    """--no-dp: flow + pump only (AMS sensors removed); the pump fit still works."""
+    from tests.bench import t3_sweep
+    from analysis import t3_fit
+    folders = t3_sweep.main(["--sim", "--no-dp", "--repeats", "1"], data_root=tmp_path)
+    res = t3_fit.analyse(folders, "A", save=False, out_root=tmp_path)
+    assert "15-25" in res["pooled"] and res["pooled"]["15-25"]["r2"] > 0.99

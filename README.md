@@ -44,6 +44,8 @@ All numbers are in `config/system_A.yaml` and `config/bench.yaml`.
 
 Run everything from the repo folder with the venv active (`source .venv/bin/activate`).
 
+0. If the AMS5915 dP sensors are out of the loop, add `--no-dp` to `t3_sweep` (flow sensor + pump only; dP columns stay empty).
+
 1. Hardware checks:
    ```bash
    i2cdetect -y 1

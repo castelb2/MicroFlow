@@ -57,12 +57,13 @@ def build_steps(t3: dict, quick: bool = False) -> list:
 def run_once(cfg, steps, args, repeat_no, resume_at=0, data_root=DATA_ROOT) -> str:
     sys_cfg = cfg["system"]
     v_supply = args.vsupply if args.vsupply is not None else sys_cfg["pump"]["supply_v"]
-    clock, dev = open_hardware(cfg, sim=args.sim)
+    need = ("pump", "flow") if args.no_dp else ("pump", "flow", *sys_cfg["dp_sensors"])
+    clock, dev = open_hardware(cfg, sim=args.sim, need=need)
     meta = {"fluid": "0.9% saline", "operator": args.operator, "notes": args.notes,
             "sim": args.sim, "quick": args.quick, "repeat": repeat_no, "resume_at": resume_at,
             "v_supply": v_supply, "pwm_hz": sys_cfg["pump"]["pwm_hz"],
             "flow_sensor": {**sys_cfg["flow_sensor"], **getattr(dev["flow"], "info", {})},
-            "dp_sensors": sys_cfg["dp_sensors"], "pump": sys_cfg["pump"],
+            "dp_sensors": {} if args.no_dp else sys_cfg["dp_sensors"], "no_dp": args.no_dp, "pump": sys_cfg["pump"],
             "target_hz": sys_cfg["sampling"]["target_hz"],
             "steps": [s.__dict__ for s in steps]}
     run = Run("T3", "sweep", sys_cfg["system"], clock, meta=meta, data_root=data_root)
@@ -130,6 +131,8 @@ def main(argv=None, data_root=DATA_ROOT) -> list:
     p.add_argument("--vsupply", type=float, default=None, help="pump supply voltage (V)")
     p.add_argument("--operator", default="")
     p.add_argument("--notes", default="")
+    p.add_argument("--no-dp", action="store_true",
+                   help="run without the AMS5915 dP sensors (flow sensor + pump only); dP columns stay NaN")
     p.add_argument("--yes", action="store_true", help="skip the start prompt")
     args = p.parse_args(argv)
 
