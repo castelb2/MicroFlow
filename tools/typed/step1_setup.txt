@@ -19,7 +19,7 @@ STEP 1 - PI SETUP (type in the terminal, Ctrl+Alt+T)
 4) Check the buses exist:
      ls /dev/i2c*
    You need /dev/i2c-1 and /dev/i2c-3.
-   (If you see another number instead of 3, e.g. i2c-4, change BUS_OUT = 3
+   (If you see another number instead of 3, e.g. i2c-4, change BUS_IN = 3
     in mf_hw.py to that number.)
 
 5) Optional, if i2cdetect is installed:

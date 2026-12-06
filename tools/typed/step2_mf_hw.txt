@@ -2,7 +2,7 @@
 import os, sys, time, fcntl, math
 from gpiozero import PWMOutputDevice, DigitalOutputDevice
 
-BUS_FLOW, BUS_IN, BUS_OUT = 1, 1, 3
+BUS_FLOW, BUS_IN, BUS_OUT = 1, 3, 1
 VSUP = 7.4
 SETTLE, LOG, ZERO = 10, 20, 60
 STEPS = [100, 80, 60, 40, 30] + [25 - 0.5 * i for i in range(21)] + [14.7, 14.5, 14.3, 14.1, 14.0, 13.9]

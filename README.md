@@ -32,11 +32,11 @@ Wiring (system A):
 | Part | Power | I²C | Bus |
 |------|-------|-----|-----|
 | SLF3S-1300F | **3.3 V** | SDA GPIO2, SCL GPIO3 | 1 (0x08) |
-| AMS5915 dp_in (chip inlet) | its rated supply | SDA GPIO2, SCL GPIO3 | 1 (0x28) |
-| AMS5915 dp_out (chip outlet) | its rated supply | **SDA GPIO4, SCL GPIO5** | **3 (0x28)** |
+| AMS5915 dp_in (chip inlet) | its rated supply | **SDA GPIO4, SCL GPIO5** | **3 (0x28)** |
+| AMS5915 dp_out (chip outlet) | its rated supply | SDA GPIO2, SCL GPIO3 | 1 (0x28) |
 | TB6612 | VM 7.4 V, VCC 3.3 V | PWMA GPIO18, AIN1 GPIO23, AIN2 GPIO24, STBY GPIO22 | — |
 
-Both AMS5915 parts answer at 0x28, so dp_out needs its own bus (`dtoverlay=i2c3,pins_4_5` above).
+Both AMS5915 parts answer at 0x28, so dp_in sits on its own bus (`dtoverlay=i2c3,pins_4_5` above).
 GPIO4/5 have no built-in pull-ups: add 4.7 kΩ from SDA and SCL to 3.3 V unless the sensor board has them.
 All numbers are in `config/system_A.yaml` and `config/bench.yaml`.
 

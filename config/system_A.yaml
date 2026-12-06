@@ -18,7 +18,7 @@ dp_sensors:
   dp_in:
     model: AMS5915-0100-D
     position: chip inlet (after the flow sensor)
-    bus: 1
+    bus: 3                   # GPIO4/5 (pins 7/29) - as wired 2026-12-06
     address: 0x28
     p_min_mbar: 0.0
     p_max_mbar: 100.0
@@ -27,7 +27,7 @@ dp_sensors:
   dp_out:
     model: AMS5915-0100-D
     position: chip outlet (before the pump)
-    bus: 3
+    bus: 1                   # GPIO2/3 (pins 3/5), shared with the flow sensor
     address: 0x28
     p_min_mbar: 0.0
     p_max_mbar: 100.0
