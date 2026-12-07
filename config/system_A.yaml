@@ -48,7 +48,7 @@ pump:
   in2_pin: 24                # AIN2
   stby_pin: 22               # STBY
   pwm_hz: 100                # gpiozero default, as used for the gravimetric test
-  reverse: false             # flip if the flow sensor reads negative
+  reverse: true              # 2026-12-07: C07 showed liquid against the SLF3S arrow with false
   supply_v: 7.4              # TB6612 VM. Pump is rated 6 V: 100 % duty exceeds it.
 
 sampling:
