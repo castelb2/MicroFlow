@@ -40,3 +40,15 @@ def test_points_above_rating_are_skipped(tmp_path):
                 ask=lambda p: "" if "TARE" in p else "100", data_root=tmp_path, ref_dir=tmp_path)
     assert len(load_gravimetric(ref, 1.005)) == 0                   # 5 s rows are not 120 s rows
     assert sum(1 for _ in open(ref)) == 2                           # header + the 2.0 V point only
+
+
+def test_pump_plot_with_stall_search(tmp_path):
+    from analysis import pump_plot
+    from microflow import REPO_ROOT
+    from tests.components import c07b_stall
+    stall = c07b_stall.main(["--sim", "--vsupply", "7.8", "--start", "1.2", "--stop", "0.8"], data_root=tmp_path)
+    res = pump_plot.make(REPO_ROOT / "reference/gravimetric_pump_20261207_0240.csv", [stall["folder"]],
+                         out_root=tmp_path)
+    assert res["fit"]["slope"] == pytest.approx(612, rel=0.01) and res["fit"]["r2"] > 0.99
+    assert res["stall"][0][1]["stall_v"] == 1.0
+    assert (res["out"] / "summary.md").exists() and (res["out"] / "points.csv").exists()
