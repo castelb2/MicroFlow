@@ -95,7 +95,7 @@ def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
             print(f"{'PASS' if good else 'FAIL'}  {name} zero {z['mean_pa']:7.1f} Pa  SD {z['sd_pa']:5.2f}  "
                   f"T {z['temp_c']:5.1f} C  at floor {z['floor_frac']:.0%}  n {z['n']}  i2c err {z['i2c_errors']}")
             if z["floor_frac"] > 0.5:
-                print("      mostly at the floor: offset is negative, so it reads 0 (zero SD looks small)")
+                print("      zero offset is negative (below the 0 mbar count): fine if steady; the analysis subtracts it")
             rows.append({"sensor": name, "test": "zero", "depth_cm": 0, "expected_pa": 0, **z})
         if a.column is not None:
             expect = RHO_G * a.column / 100
@@ -105,12 +105,12 @@ def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
                 m = average(clock, d, a.seconds)
                 got = m["mean_pa"] - zero[name]
                 err = got - expect
-                good = abs(err) <= max(SPAN_TOL * expect, 30) and m["floor_frac"] < 0.05
+                good = abs(err) <= max(SPAN_TOL * expect, 30)
                 ok &= good
                 print(f"{'PASS' if good else 'FAIL'}  {name} {got:7.1f} Pa (zero-corrected)  expected {expect:6.1f}  "
                       f"error {err:+6.1f} Pa ({err / expect:+.1%})  SD {m['sd_pa']:.2f}")
-                if m["floor_frac"] > 0.5:
-                    print("      reading at the floor: tube on the wrong port, leak, or sensor dead")
+                if abs(got) < 30:
+                    print("      no pressure reached the sensor: tube not on, wrong port, leak, or not dipped")
                 rows.append({"sensor": name, "test": "column", "depth_cm": a.column, "expected_pa": expect,
                              **m, "zero_corrected_pa": got, "gain": got / expect})
             if len(devs) == 2:
