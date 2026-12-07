@@ -130,3 +130,10 @@ def test_pretest_at_other_supply_voltage(tmp_path):
     ck, _ = t3_pretest.run_pretest(config.load("A"), sim=True, data_root=tmp_path, v_supply=7.8)
     assert ck.verdict() == "GO"
     assert next(r for r in ck.rows if r["id"] == "P11")["result"] == "PASS"
+
+
+def test_gravimetric_interpolated_between_points():
+    g = {25.641: [946.4], 32.051: [1304.1]}
+    q, how = t3_pretest.gravimetric_at(g, 30.0)
+    assert abs(q - (946.4 + (1304.1 - 946.4) * (30 - 25.641) / (32.051 - 25.641))) < 1e-9 and "interp" in how
+    assert t3_pretest.gravimetric_at(g, 40.0)[0] is None

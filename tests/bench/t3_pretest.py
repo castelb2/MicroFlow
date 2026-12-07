@@ -60,6 +60,21 @@ class Checks:
             w.writerows(self.rows)
 
 
+def gravimetric_at(grav: dict, duty: float):
+    """Gravimetric flow at a duty (reference-voltage duty): the point itself, or linear between the
+    two nearest points. Returns (Q or None, how)."""
+    pts = sorted((d, sum(q) / len(q)) for d, q in grav.items())
+    for d, q in pts:
+        if abs(d - duty) < 1e-6:
+            return q, "measured point"
+    lo = [p for p in pts if p[0] < duty]
+    hi = [p for p in pts if p[0] > duty]
+    if not lo or not hi:
+        return None, f"reference covers {pts[0][0]:g}-{pts[-1][0]:g} %" if pts else "empty reference"
+    (d0, q0), (d1, q1) = lo[-1], hi[0]
+    return q0 + (q1 - q0) * (duty - d0) / (d1 - d0), f"interpolated {d0:g}-{d1:g} %"
+
+
 def _fmt(x, nd=1):
     return "nan" if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x:.{nd}f}"
 
@@ -201,16 +216,18 @@ def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None, v_supply=Non
         ck.add("P10", f"flow direction at {vchk}", PASS if chk["q"] > 0 else FAIL,
                f"{_fmt(chk['q'])} µL/min", "> 0",
                "negative: set pump.reverse: true in config/system_A.yaml, or the sensor is mounted backwards")
-        g = grav.get(round(float(chk["duty"]), 3))
-        if g:
-            qg = sum(g) / len(g)
+        qg, how = gravimetric_at(grav, float(chk["duty"]))
+        if qg is None:
+            ck.add("P11", f"flow vs gravimetric at {vchk}", INFO, "not checked",
+                   note=f"{vchk} is outside the gravimetric reference ({how})")
+        else:
             ratio = chk["q"] / qg
             note = "check the flow sensor scale factor (counts_per_ul_min), tubing and pump supply voltage"
             if 1.8 < ratio < 2.2 or 0.45 < ratio < 0.55:
                 note = "off by ~2x: the scale factor is likely wrong for this sensor model"
             ck.add("P11", f"flow vs gravimetric at {vchk}",
                    PASS if abs(ratio - 1) <= pt["expected_flow_tol"] else WARN,
-                   f"{_fmt(chk['q'])} vs {_fmt(qg)} µL/min ({(ratio - 1) * 100:+.1f} %)",
+                   f"{_fmt(chk['q'])} vs {_fmt(qg)} µL/min ({(ratio - 1) * 100:+.1f} %, {how})",
                    f"±{pt['expected_flow_tol']:.0%}", note)
         air = sum(p["air"] for p in points)
         ck.add("P12", "air-in-line while pumping", PASS if air == 0 else FAIL, f"{air} samples", "0",
