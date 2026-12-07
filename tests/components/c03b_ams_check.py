@@ -74,19 +74,29 @@ def sweep(clock, devs, acc, a, ask, rows):
     import numpy as np
     print("\nSWEEP: both IN ports on one air line (T). At each step set the depth, measure h =")
     print("saline surface minus saline level INSIDE the dip tube, type h in cm, ENTER.")
-    print("Go up (e.g. 0,1,2,...) then back down. Type 'done' to finish.")
+    print("Go up (e.g. 0,1,2,...) then back down. 'undo' drops the last point, 'done' finishes.")
     pts, h_max = [], -1.0
     while True:
         txt = ask("h (cm) or 'done': ").strip().lower()
-        if txt in ("done", "d", "q", ""):
-            if txt == "" and not pts:
-                continue
+        if txt == "":
+            continue                              # a stray ENTER must not end the sweep
+        if txt in ("done", "q"):
             break
+        if txt == "undo":
+            if pts:
+                last = pts[-1]["depth_cm"]
+                del pts[-len(devs):]              # one row per sensor per point
+                print(f"  dropped h = {last:g} cm")
+            continue
         try:
             h = float(txt)
         except ValueError:
-            print("  type a number like 3.5, or done")
+            print("  type a number like 3.5, 'undo' or 'done'")
             continue
+        if not 0 <= h <= 30:
+            if ask(f"  h = {h:g} cm is outside 0-30 cm. Type it again to confirm: ").strip() != txt:
+                print("  ignored")
+                continue
         phase = "up" if h >= h_max - 0.05 else "down"
         h_max = max(h_max, h)
         expect = a.density * G * h / 100
@@ -127,6 +137,17 @@ def sweep(clock, devs, acc, a, ask, rows):
         rows.append({"sensor": name, "test": "sweep_fit", "gain": gain, "offset_pa": off, "r2": r2,
                      "max_resid_pa": float(abs(res).max()), "worst_error_pa": worst, "limit_pa": limit,
                      "hysteresis_max_pa": max(hyst) if hyst else float("nan"), "n": len(P), "pass": good})
+    if len(devs) == 2:
+        names = list(devs)
+        P0 = [p for p in pts if p["sensor"] == names[0]]
+        P1 = [p for p in pts if p["sensor"] == names[1]]
+        if len(P0) == len(P1) and len(P0) >= 3:
+            d = np.array([u["mean_pa"] - v["mean_pa"] for u, v in zip(P0, P1)])
+            g01, o01 = np.polyfit([v["mean_pa"] for v in P1], [u["mean_pa"] for u in P0], 1)
+            print(f"\n{names[0]} - {names[1]} (same pressure, independent of depth error): "
+                  f"mean {d.mean():+.1f} Pa, SD {d.std(ddof=1):.1f} Pa; gain {names[0]}/{names[1]} {g01:.4f}")
+            rows.append({"sensor": f"{names[0]}-{names[1]}", "test": "sweep_agreement", "offset_pa": float(d.mean()),
+                         "max_resid_pa": float(d.std(ddof=1)), "gain": g01, "n": len(d)})
     return ok
 
 

@@ -58,7 +58,7 @@ def test_ams_sweep_fit(tmp_path):
         def read(self):
             return DpReading(self.gain * state["p"] + self.off, 23.0, 0, False)
 
-    answers = iter(["", "0", "2", "4", "6", "8", "6", "4", "2", "0", "done"])
+    answers = iter(["", "0", "2", "4", "910", "no", "6", "7", "undo", "8", "6", "4", "2", "0", "done"])
 
     def ask(_):
         a = next(answers)

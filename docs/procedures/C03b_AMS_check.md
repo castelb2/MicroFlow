@@ -87,8 +87,19 @@ The script also prints the zero-corrected error for information. Total error ove
 |---|---|---|---|---|---|---|---|---|---|
 | 2026-12-06 | dp_in | +3.1 | 0.91 | — | — | — | — | zero PASS | ams_check_20261206_192103.csv |
 | 2026-12-06 | dp_out | −32.8 | 0.99 | — | — | — | — | zero PASS (negative offset, see note) | ams_check_20261206_192103.csv |
-| | dp_in | | | 10 | 986 | | | | |
-| | dp_out | | | 10 | 986 | | | | |
+| 2026-12-06 | dp_in, dp_out | — | — | 10 | 986 | no change (+0.3, −0.8) | — | not valid: no dip tube fitted | ams_check_20261206_192415.csv |
+
+### Sweep 2026-12-06 (ams_check_20261206_213305.csv)
+
+0 → 9 cm up, 10 → 0 cm down, 1 cm steps, both sensors on one T. Excluded: the 10 cm up point and three points typed as "910" (dip tube pressed on the container bottom; operator note). 21 points per sensor.
+
+| Sensor | Gain (fit) | Offset (fit) | R² | RMS residual | Worst raw error | Limit | Result |
+|---|---|---|---|---|---|---|---|
+| dp_in | 0.994 | +44 Pa | 0.990 | 30 Pa | 104 Pa | ±120 Pa | PASS |
+| dp_out | 0.997 | +7 Pa | 0.990 | 30 Pa | 70 Pa | ±120 Pa | PASS |
+| dp_in − dp_out | gain 0.997 | +35.9 Pa (SD 4.0) | — | — | — | — | sensors agree |
+
+Interpretation: both gains are within 0.6 % of 1. The residuals (about ±30 Pa RMS, up to ±100 Pa at one point) are nearly identical on both sensors at every point, so they come from setting h by hand, not from the sensors. The difference dp_in − dp_out stays at 35.9 ± 4.0 Pa across the whole sweep, matching the difference of the two zeros (+3, −33 Pa). After each sensor's zero is subtracted, chip ΔP is good to a few Pa. Common +41 Pa offset after zero correction: consistent with meniscus/surface tension in the 2.5 mm dip tube plus reading h to the meniscus (about 4 mm). Conclusion: both sensors survived the saline exposure and are fit for T3 bench use.
 
 Note: both sensors had saline in the IN port on 2026-12-06. They were rinsed with distilled water and dried before these checks. dp_out has a steady −33 Pa zero offset after drying; the analysis subtracts each sensor's zero.
 
