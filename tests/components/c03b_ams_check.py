@@ -21,9 +21,12 @@ from microflow.run import DATA_ROOT
 
 SALINE_RHO = 1005.0            # 0.9 % NaCl, kg/m3 at ~20-23 C (CRC Handbook NaCl(aq) table)
 G = 9.81                       # m/s2
-ZERO_MAX_PA = 50               # |zero| above this: offset shifted (damage?)
-ZERO_SD_MAX_PA = 10            # noisier than this at rest: suspect
-SPAN_TOL = 0.10                # PROVISIONAL: replace with AMS 5915 datasheet total error band
+# AMS 5915 datasheet Rev. 4.1, Table 4: total accuracy at 25 C, low pressure ranges
+# (10 mbar < p <= 100 mbar) = +-1.0 %FSO, including offset, span, nonlinearity, pressure
+# hysteresis and repeatability (Specification note 5). For the -0100-D: 1 % x 10 000 Pa = 100 Pa.
+ACCURACY_FSO = 0.010
+DEPTH_UNC_CM = 0.2             # how well h is set/read by hand (ruler, meniscus)
+ZERO_SD_MAX_PA = 10            # engineering judgement: noisier than this at rest = suspect
 
 
 def average(clock, dev, seconds, hz=50):
@@ -70,6 +73,7 @@ def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
     p.add_argument("--column", type=float, default=None, metavar="CM")
     p.add_argument("--only", choices=["dp_in", "dp_out"])
     p.add_argument("--seconds", type=float, default=10)
+    p.add_argument("--depth-unc", type=float, default=DEPTH_UNC_CM, help="depth uncertainty, cm")
     p.add_argument("--density", type=float, default=SALINE_RHO, help="column liquid density, kg/m3")
     p.add_argument("--sim", action="store_true")
     a = p.parse_args(argv)
@@ -83,6 +87,8 @@ def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
     if not devs:
         return False
     rows, ok = [], not errors
+    dps = cfg["system"]["dp_sensors"]
+    acc = {n: ACCURACY_FSO * (dps[n]["p_max_mbar"] - dps[n]["p_min_mbar"]) * 100 for n in devs}
     try:
         if a.zero is False and a.column is None:
             live(clock, devs)
@@ -92,11 +98,11 @@ def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
         for name, d in devs.items():
             z = average(clock, d, a.seconds)
             zero[name] = z["mean_pa"]
-            good = (z["n"] > 0 and abs(z["mean_pa"]) <= ZERO_MAX_PA and z["sd_pa"] <= ZERO_SD_MAX_PA
+            good = (z["n"] > 0 and abs(z["mean_pa"]) <= acc[name] and z["sd_pa"] <= ZERO_SD_MAX_PA
                     and z["i2c_errors"] == 0)
             ok &= good
             print(f"{'PASS' if good else 'FAIL'}  {name} zero {z['mean_pa']:7.1f} Pa  SD {z['sd_pa']:5.2f}  "
-                  f"T {z['temp_c']:5.1f} C  at floor {z['floor_frac']:.0%}  n {z['n']}  i2c err {z['i2c_errors']}")
+                  f"(limit +-{acc[name]:.0f})  T {z['temp_c']:5.1f} C  n {z['n']}  i2c err {z['i2c_errors']}")
             if z["floor_frac"] > 0.5:
                 print("      zero offset is negative (below the 0 mbar count): fine if steady; the analysis subtracts it")
             rows.append({"sensor": name, "test": "zero", "depth_cm": 0, "expected_pa": 0, **z})
@@ -107,16 +113,19 @@ def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
                     f"{a.column:g} cm below the saline surface. ENTER to measure... ")
                 m = average(clock, d, a.seconds)
                 got = m["mean_pa"] - zero[name]
-                err = got - expect
-                good = abs(err) <= max(SPAN_TOL * expect, 30)
+                err_raw = m["mean_pa"] - expect          # datasheet accuracy is vs the ideal curve
+                limit = acc[name] + a.density * G * a.depth_unc / 100
+                good = abs(err_raw) <= limit
                 ok &= good
-                print(f"{'PASS' if good else 'FAIL'}  {name} {got:7.1f} Pa (zero-corrected)  expected {expect:6.1f}  "
-                      f"error {err:+6.1f} Pa ({err / expect:+.1%})  SD {m['sd_pa']:.2f}")
+                print(f"{'PASS' if good else 'FAIL'}  {name} read {m['mean_pa']:7.1f} Pa  expected {expect:6.1f}  "
+                      f"error {err_raw:+6.1f} Pa (limit +-{limit:.0f})  SD {m['sd_pa']:.2f}")
+                print(f"      zero-corrected {got:7.1f} Pa, error {got - expect:+6.1f} Pa ({(got - expect) / expect:+.1%})")
                 if abs(got) < 30:
                     print("      no pressure reached the sensor: tube not on, wrong port, leak, or not dipped")
                 rows.append({"sensor": name, "test": "column", "depth_cm": a.column, "density": a.density,
                              "expected_pa": expect,
-                             **m, "zero_corrected_pa": got, "gain": got / expect})
+                             **m, "zero_corrected_pa": got, "gain": got / expect,
+                             "error_raw_pa": err_raw, "limit_pa": limit, "pass": good})
             if len(devs) == 2:
                 g = [r["gain"] for r in rows if r["test"] == "column"]
                 if abs(g[1]) > 0.1:

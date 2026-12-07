@@ -22,7 +22,7 @@ A tube full of air is pushed onto the sensor's IN (+) port, with the other port 
 | p expected | 1005 × 9.81 × 0.10 = **986 Pa** | calculated |
 
 Hydrostatics reference: any fluid mechanics text, fluid statics/manometry chapter (e.g. Munson, Young & Okiishi, *Fundamentals of Fluid Mechanics*; F. M. White, *Fluid Mechanics*).
-Sensor transfer function (counts 1638–14745 = 0–100 mbar; T = counts·200/2048 − 50): AMS 5915 datasheet, Analog Microelectronics.
+Sensor transfer function (counts 1638–14745 = 0–100 mbar, eq. 1; T = counts·200/2048 − 50, eq. 2): AMS 5915 datasheet Rev. 4.1 (Analog Microelectronics, 2023), p. 11.
 
 ## 2. Equipment
 
@@ -44,9 +44,11 @@ Sensor transfer function (counts 1638–14745 = 0–100 mbar; T = counts·200/20
 | Check | Limit | Basis |
 |---|---|---|
 | Sensor answers, no I²C errors | 0 errors | — |
-| Zero offset | \|mean\| ≤ 50 Pa | engineering judgement |
+| Zero offset | \|mean\| ≤ 100 Pa | datasheet Table 4: total accuracy ±1.0 %FSO at 25 °C for low ranges (10 < p ≤ 100 mbar); FSO = 100 mbar = 10 000 Pa |
 | Zero noise | SD ≤ 10 Pa | engineering judgement |
-| Column reading (zero-corrected) | within ±10 % or ±30 Pa of ρgh | **PROVISIONAL**: replace with the datasheet total error band plus depth-setting uncertainty |
+| Column reading (raw, not zero-corrected) | \|reading − ρgh\| ≤ 100 Pa + ρg·δh = 120 Pa (δh = 0.2 cm) | datasheet total accuracy (offset, span, nonlinearity, hysteresis, repeatability; spec note 5) + depth-setting uncertainty |
+
+The script also prints the zero-corrected error for information. Total error over −25…85 °C (TEB) is ±1.5 %FSO; long-term stability < 0.5 %FSO per year (Table 4).
 
 ## 5. Uncertainty
 
@@ -54,6 +56,14 @@ Sensor transfer function (counts 1638–14745 = 0–100 mbar; T = counts·200/20
 - Air compression: at about 1 kPa the trapped air shrinks about 1 %, so the liquid rises a few mm into the tube. Measure h to the liquid level inside the tube.
 - ρ: ±1 kg/m³ over 18–25 °C (< 0.1 %).
 - Sensor resolution: 10 000 Pa / 13 107 counts = 0.76 Pa per count.
+- Surface tension in the dip tube (about 3 mm bore): the meniscus adds a constant pressure of up to about 30 Pa, depending on how well saline wets the tubing. It is constant with depth, so a multi-height sweep shows it as an offset, not a gain error.
+
+## 5b. Datasheet notes relevant to the saline exposure
+
+- **Media compatibility (spec notes 7, 8; notes on Figs. 5/6):** port 1 takes only clean, dry gases ("alkaline or acidic liquids can destroy the sensor"). Port 2 reaches the back of the silicon element and takes non-corrosive liquids and gases (silicon, Pyrex, RTV silicone; nickel-plated steel tube and epoxy must also be considered).
+- **Pressure direction (p. 7):** on the -D type, positive gauge pressure goes on **port 1** with port 2 open. Our fluid taps therefore load the gas-only port.
+- **Option -I (inverted, p. 2 note 2, p. 7, p. 14):** AMS 5915-0100-D-**I** takes positive gauge pressure on port 2, the liquid-tolerant side. This is the datasheet's route for "enhanced media compatibility" and the candidate replacement part.
+- Recommended tubing (p. 7): silicone, inner diameter 2 mm, outer diameter 6 mm, on the 3.175 mm outer-diameter metal ports.
 
 ## 6. Results
 
