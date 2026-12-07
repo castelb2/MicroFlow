@@ -98,3 +98,10 @@ def test_pump_duty_capped_at_rated_voltage():
     assert abs(p.duty_pct - 100 * 3.0 / 7.8) < 1e-9 and p.limited == 1
     p.set_duty(30)                                  # 2.34 V: allowed
     assert p.duty_pct == 30 and p.limited == 1
+
+
+def test_stall_search_finds_sim_stall(tmp_path):
+    """Sim pump stalls below 13.95 % at 7.4 V = 1.032 V effective."""
+    from tests.components import c07b_stall
+    r = c07b_stall.main(["--sim", "--vsupply", "7.8", "--start", "1.2", "--stop", "0.8"], data_root=tmp_path)
+    assert r["stall_v"] == 1.0 and r["last_running_v"] == 1.05 and r["restart_v"] == 1.05
