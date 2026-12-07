@@ -59,3 +59,32 @@ def test_sim_pump_curve_matches_gravimetric():
     assert pump_curve(13.9) == 0
     assert pump_curve(20) == pytest.approx(242.3)
     assert pump_curve(100) == pytest.approx(1697.3)
+
+
+def test_slf3s_open_survives_id_read_error(monkeypatch):
+    """If the product-ID read fails (Errno 5) but measurements work, open() still succeeds."""
+    import sys, types
+    frame = _frame(100, 23 * 200, 0)
+
+    class Msg(list):
+        def __init__(self, kind, addr, data):
+            super().__init__(data if kind == "w" else [0] * data)
+            self.kind, self.n = kind, data
+
+    class Bus:
+        def __init__(self, n): self.last = None
+        def i2c_rdwr(self, m):
+            if m.kind == "w":
+                self.last = tuple(m)
+            elif self.last == (0xE1, 0x02):
+                raise OSError(5, "Input/output error")
+            else:
+                m[:] = frame
+        def close(self): pass
+
+    fake = types.SimpleNamespace(SMBus=Bus, i2c_msg=types.SimpleNamespace(
+        write=lambda a, d: Msg("w", a, d), read=lambda a, n: Msg("r", a, n)))
+    monkeypatch.setitem(sys.modules, "smbus2", fake)
+    s = flow_slf3s.SLF3S(bus=1, address=0x08, counts_per_ul_min=0.5)
+    s.open()
+    assert s.info["product_number"] == "unread" and s.read().flow_ul_min == 200

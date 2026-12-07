@@ -89,23 +89,47 @@ class SLF3S:
         self.bus.i2c_rdwr(msg)
         return list(msg)
 
-    def open(self) -> None:
-        from smbus2 import SMBus
-        self.bus = SMBus(self.bus_num)
-        try:
-            self._write(CMD_STOP)          # in case it was left measuring
-        except OSError:
-            pass
-        time.sleep(0.05)
-        self._write(*CMD_PRODUCT_ID)
+    def _product_id(self) -> dict:
+        # Two separate commands, as in Sensirion's driver (0x367C, then 0xE102 + read 18 bytes).
+        self._write(CMD_PRODUCT_ID[0])
+        time.sleep(0.001)
+        self._write(CMD_PRODUCT_ID[1])
+        time.sleep(0.001)
         words = _check_words(self._read(18))
         product = (words[0][0] << 24) | (words[0][1] << 16) | (words[1][0] << 8) | words[1][1]
         serial = 0
         for msb, lsb in words[2:6]:
             serial = (serial << 16) | (msb << 8) | lsb
-        self.info = {"product_number": f"0x{product:08X}", "serial": f"0x{serial:016X}"}
-        self._write(self.start_cmd)
-        time.sleep(0.06)                   # first valid result after ~60 ms
+        return {"product_number": f"0x{product:08X}", "serial": f"0x{serial:016X}"}
+
+    def open(self, attempts: int = 3) -> None:
+        """Stop any running measurement, read the ID (optional), start measuring, and check one
+        measurement frame. Only a failed measurement makes open() fail."""
+        from smbus2 import SMBus
+        self.bus = SMBus(self.bus_num)
+        last = None
+        for i in range(attempts):
+            try:
+                self._write(CMD_STOP)      # in case it was left measuring (may NACK if idle)
+            except OSError:
+                pass
+            time.sleep(0.05)
+            try:
+                self.info = self._product_id()
+            except (OSError, IOError) as e:
+                self.info = {"product_number": "unread", "serial": "unread", "id_error": str(e)}
+            try:
+                self._write(self.start_cmd)
+                time.sleep(0.06)           # first valid result after ~60 ms
+                self.read()
+                return
+            except (OSError, IOError) as e:
+                last = e
+                time.sleep(0.2 * (i + 1))
+        self.bus.close()
+        self.bus = None
+        raise OSError(f"SLF3S at bus {self.bus_num} 0x{self.address:02X}: no measurement after "
+                      f"{attempts} tries ({last}); ID: {self.info.get('id_error', 'ok')}")
 
     def read(self) -> FlowReading:
         return decode(self._read(9), self.counts_per_ul_min, self.counts_per_deg_c)
