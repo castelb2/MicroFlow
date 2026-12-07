@@ -41,3 +41,42 @@ def test_ams_check_runs_in_sim(tmp_path):
     from tests.components import c03b_ams_check
     ok = c03b_ams_check.main(["--sim", "--zero"], ask=lambda _: "", data_root=tmp_path)
     assert ok and list(tmp_path.glob("ams_check_*.csv"))
+
+
+def test_ams_sweep_fit(tmp_path):
+    """Fake sensors that read rho*g*h (+ offset) for the depth the operator types."""
+    from tests.components import c03b_ams_check as c
+    from microflow.drivers.dp_ams5915 import DpReading
+    import microflow.hardware as hw
+    state = {"p": 0.0}
+
+    class Fake:
+        def __init__(self, off, gain):
+            self.off, self.gain = off, gain
+        def open(self): pass
+        def close(self): pass
+        def read(self):
+            return DpReading(self.gain * state["p"] + self.off, 23.0, 0, False)
+
+    answers = iter(["", "0", "2", "4", "6", "8", "6", "4", "2", "0", "done"])
+
+    def ask(_):
+        a = next(answers)
+        try:
+            state["p"] = c.SALINE_RHO * c.G * float(a) / 100
+        except ValueError:
+            pass
+        return a
+
+    real = c.build_hardware
+    c.build_hardware = lambda cfg, sim, need: (real(cfg, True, need)[0],
+                                              {"dp_in": Fake(3, 1.0), "dp_out": Fake(-33, 1.3)})
+    try:
+        ok = c.main(["--sweep", "--seconds", "1"], ask=ask, data_root=tmp_path)
+    finally:
+        c.build_hardware = real
+    assert not ok                     # dp_out gain 1.3 -> 236 Pa error at 8 cm: FAIL
+    rows = list(__import__("csv").DictReader(open(next(tmp_path.glob("ams_check_*.csv")))))
+    fits = {r["sensor"]: r for r in rows if r["test"] == "sweep_fit"}
+    assert abs(float(fits["dp_in"]["gain"]) - 1) < 1e-6 and fits["dp_in"]["pass"] == "True"
+    assert abs(float(fits["dp_out"]["gain"]) - 1.3) < 1e-6 and fits["dp_out"]["pass"] == "False"

@@ -11,7 +11,7 @@ t3:
   stall_threshold_ul_min: 20 # below this the pump counts as stalled
   matrix_targets_ul_min: [165, 250, 500, 1000, 1700]
   gravimetric_csv: reference/gravimetric_pump_2026.csv
-  gravimetric_density_g_ml: 1.0   # as used in the gravimetric sheet (water)
+  gravimetric_density_g_ml: 1.005 # 0.9 % saline, 20-23 C (CRC Handbook NaCl(aq)); was 1.0 (water)
   quick: {settle_s: 2, log_s: 3, zero_s: 5}
 
 t3_pretest:

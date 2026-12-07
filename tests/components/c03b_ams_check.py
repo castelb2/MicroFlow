@@ -2,6 +2,9 @@
 
   python -m tests.components.c03b_ams_check            live readout (Ctrl+C to stop)
   python -m tests.components.c03b_ams_check --zero     10 s zero, both ports open to room air
+  python -m tests.components.c03b_ams_check --sweep
+        zero, then type each measured depth h (cm) going up and back down; fits
+        reading vs rho*g*h per sensor (gain, offset, linearity, hysteresis).
   python -m tests.components.c03b_ams_check --column 10
         zero, then each sensor on an AIR-filled tube dipped into 0.9 % saline so the liquid
         level inside the tube is 10 cm below the surface -> expect rho*g*h = 986 Pa.
@@ -66,11 +69,73 @@ def live(clock, devs):
         print("\n(* = at sensor floor: pressure at or below zero)")
 
 
+def sweep(clock, devs, acc, a, ask, rows):
+    """Operator types each measured depth; both sensors logged at every point."""
+    import numpy as np
+    print("\nSWEEP: both IN ports on one air line (T). At each step set the depth, measure h =")
+    print("saline surface minus saline level INSIDE the dip tube, type h in cm, ENTER.")
+    print("Go up (e.g. 0,1,2,...) then back down. Type 'done' to finish.")
+    pts, h_max = [], -1.0
+    while True:
+        txt = ask("h (cm) or 'done': ").strip().lower()
+        if txt in ("done", "d", "q", ""):
+            if txt == "" and not pts:
+                continue
+            break
+        try:
+            h = float(txt)
+        except ValueError:
+            print("  type a number like 3.5, or done")
+            continue
+        phase = "up" if h >= h_max - 0.05 else "down"
+        h_max = max(h_max, h)
+        expect = a.density * G * h / 100
+        line = f"  h {h:5.2f} cm  expected {expect:7.1f} Pa  {phase:4s}"
+        for name, d in devs.items():
+            m = average(clock, d, a.seconds)
+            pts.append({"sensor": name, "test": "sweep", "depth_cm": h, "phase": phase,
+                        "density": a.density, "expected_pa": expect, **m,
+                        "error_raw_pa": m["mean_pa"] - expect})
+            line += f"   {name} {m['mean_pa']:7.1f} ({m['mean_pa'] - expect:+6.1f})"
+        print(line)
+    rows += pts
+    ok = True
+    print()
+    for name in devs:
+        P = [p for p in pts if p["sensor"] == name]
+        if len(P) < 3:
+            print(f"{name}: fewer than 3 points, no fit")
+            ok = False
+            continue
+        x = np.array([p["expected_pa"] for p in P])
+        y = np.array([p["mean_pa"] for p in P])
+        gain, off = np.polyfit(x, y, 1)
+        res = y - (gain * x + off)
+        r2 = 1 - (res ** 2).sum() / ((y - y.mean()) ** 2).sum() if y.std() > 0 else float("nan")
+        limit = acc[name] + a.density * G * a.depth_unc / 100
+        worst = max(abs(p["error_raw_pa"]) for p in P)
+        hyst = []
+        for u in [p for p in P if p["phase"] == "up"]:
+            dn = [p for p in P if p["phase"] == "down" and abs(p["depth_cm"] - u["depth_cm"]) <= 0.3]
+            if dn:
+                hyst.append(abs(dn[0]["mean_pa"] - u["mean_pa"]))
+        good = worst <= limit
+        ok &= good
+        print(f"{'PASS' if good else 'FAIL'}  {name}: gain {gain:.4f}  offset {off:+6.1f} Pa  R2 {r2:.5f}  "
+              f"max |fit resid| {abs(res).max():5.1f} Pa  worst |error| {worst:5.1f} Pa (limit +-{limit:.0f})"
+              + (f"  hysteresis max {max(hyst):4.1f} Pa" if hyst else ""))
+        rows.append({"sensor": name, "test": "sweep_fit", "gain": gain, "offset_pa": off, "r2": r2,
+                     "max_resid_pa": float(abs(res).max()), "worst_error_pa": worst, "limit_pa": limit,
+                     "hysteresis_max_pa": max(hyst) if hyst else float("nan"), "n": len(P), "pass": good})
+    return ok
+
+
 def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--system", default="A")
     p.add_argument("--zero", action="store_true")
     p.add_argument("--column", type=float, default=None, metavar="CM")
+    p.add_argument("--sweep", action="store_true", help="multi-depth sweep (type each h)")
     p.add_argument("--only", choices=["dp_in", "dp_out"])
     p.add_argument("--seconds", type=float, default=10)
     p.add_argument("--depth-unc", type=float, default=DEPTH_UNC_CM, help="depth uncertainty, cm")
@@ -90,7 +155,7 @@ def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
     dps = cfg["system"]["dp_sensors"]
     acc = {n: ACCURACY_FSO * (dps[n]["p_max_mbar"] - dps[n]["p_min_mbar"]) * 100 for n in devs}
     try:
-        if a.zero is False and a.column is None:
+        if not (a.zero or a.sweep) and a.column is None:
             live(clock, devs)
             return ok
         ask("Both ports of every sensor open to room air, tubes still. ENTER to zero... ")
@@ -106,7 +171,9 @@ def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
             if z["floor_frac"] > 0.5:
                 print("      zero offset is negative (below the 0 mbar count): fine if steady; the analysis subtracts it")
             rows.append({"sensor": name, "test": "zero", "depth_cm": 0, "expected_pa": 0, **z})
-        if a.column is not None:
+        if a.sweep:
+            ok &= sweep(clock, devs, acc, a, ask, rows)
+        elif a.column is not None:
             expect = a.density * G * a.column / 100
             for name, d in devs.items():
                 ask(f"\n{name}: air-filled tube on its IN (+) port, water level in the tube "

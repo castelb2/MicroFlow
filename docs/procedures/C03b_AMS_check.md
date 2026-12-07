@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Script | `python -m tests.components.c03b_ams_check` (`--zero`, `--column CM`, `--only`, `--density`) |
+| Script | `python -m tests.components.c03b_ams_check` (`--zero`, `--sweep`, `--column CM`, `--only`, `--density`, `--depth-unc`) |
 | Sensors | 2 × AMS5915-0100-D (0–100 mbar, one-directional): `dp_in` bus 3, `dp_out` bus 1, address 0x28 |
 | Purpose | Confirm each sensor answers, has a stable zero, and reads a known pressure correctly, before use in T3 (and after the 2026-12-06 saline exposure) |
 | Type | In-house functional check (single point), not a full calibration |
@@ -24,10 +24,16 @@ A tube full of air is pushed onto the sensor's IN (+) port, with the other port 
 Hydrostatics reference: any fluid mechanics text, fluid statics/manometry chapter (e.g. Munson, Young & Okiishi, *Fundamentals of Fluid Mechanics*; F. M. White, *Fluid Mechanics*).
 Sensor transfer function (counts 1638–14745 = 0–100 mbar, eq. 1; T = counts·200/2048 − 50, eq. 2): AMS 5915 datasheet Rev. 4.1 (Analog Microelectronics, 2023), p. 11.
 
+## 1b. Ports (datasheet p. 7, Fig. 5)
+
+On the -D type, positive gauge pressure goes on **port 1** and **port 2 stays open** to the room. With pins 1–4 at the bottom, port 1 is the lower-right tube (near pin 4) and port 2 the upper-left (near pin 8). Port 1 takes dry gas only, so the dip tube must stay full of air up to the sensor.
+
 ## 2. Equipment
 
-- Tall container of 0.9 % saline (deeper than 12 cm)
-- About 30 cm of clear tubing that fits tightly on the AMS port; ruler; marker
+- Container of 0.9 % saline. Used: 15 mL conical centrifuge tube. The 1.5 → 15 mL marks span 87 mm, so 13.5 mL / 8.7 cm = 1.55 cm² (bore about 14.1 mm) and **1 mL = 6.44 mm** of height in the straight part. Below the 1.5 mL mark is an unmarked 23 mm cone.
+- Dip tube and sensor lines: 2.5 mm bore, 4.5 mm outside diameter. It stretches over the 3.175 mm sensor ports, giving a tight fit.
+- A T joining both sensors' port 1 to one dip tube, so both see the same pressure. Ruler.
+- Pi with both sensors wired; pump off.
 - Pi with both sensors wired; pump off
 
 ## 3. Procedure
@@ -37,7 +43,16 @@ Sensor transfer function (counts 1638–14745 = 0–100 mbar, eq. 1; T = counts�
 3. Zero: tube on, **not** dipped; second port open. Press ENTER (10 s average).
 4. When asked for `dp_in`: push the open end straight down until the saline level **inside** the tube is at the 10 cm mark. Hold still, press ENTER, hold for the 10 s measurement.
 5. Repeat for `dp_out` when asked.
-6. Optional multi-point: repeat with `--column 5`, `20`, `40` and fit p vs h.
+6. Optional multi-point: see the sweep (3b).
+
+## 3b. Depth sweep (preferred)
+
+1. Fill the centrifuge tube to about **11 mL**. Pushing the 4.5 mm dip tube in raises the level by about 0.11 cm per cm pushed in, so a full tube overflows. Usable h is about 0 to 8 cm.
+2. Both sensors' port 1 → T → one dry dip tube; both port 2 open. Sensors above the container.
+3. `python -m tests.components.c03b_ams_check --sweep`, then zero with the tube not dipped.
+4. At each step, read **h = saline surface (outside the dip tube) − saline level inside the dip tube**. With the marks: h (cm) = 0.644 × (surface mL − inside mL), valid only while both levels are above the 1.5 mL mark. Otherwise use a ruler. Type h and press ENTER. The script logs 10 s on both sensors.
+5. Steps: 0, 1, 2 … 8 cm, then back down 7 … 0 cm. Type `done`.
+6. Output per sensor: gain (ideal 1.000), offset, R², largest fit residual, worst raw error compared with the limit, and hysteresis (up vs down at the same h). PASS = every point within the limit.
 
 ## 4. Pass criteria
 
@@ -56,7 +71,8 @@ The script also prints the zero-corrected error for information. Total error ove
 - Air compression: at about 1 kPa the trapped air shrinks about 1 %, so the liquid rises a few mm into the tube. Measure h to the liquid level inside the tube.
 - ρ: ±1 kg/m³ over 18–25 °C (< 0.1 %).
 - Sensor resolution: 10 000 Pa / 13 107 counts = 0.76 Pa per count.
-- Surface tension in the dip tube (about 3 mm bore): the meniscus adds a constant pressure of up to about 30 Pa, depending on how well saline wets the tubing. It is constant with depth, so a multi-height sweep shows it as an offset, not a gain error.
+- Surface tension in the dip tube (2.5 mm bore): the meniscus pressure is 2γcosθ/r = 115·cosθ Pa (γ = 0.072 N/m, r = 1.25 mm). That is −20 to +40 Pa for contact angles of 110° to 70°. It is constant with depth, so the sweep shows it as an offset, not a gain error.
+- Reading h from the mL marks: ±0.25 mL ≈ ±1.6 mm per level, which fits within δh = 0.2 cm.
 
 ## 5b. Datasheet notes relevant to the saline exposure
 
