@@ -1,0 +1,134 @@
+"""C03b: AMS5915 check/calibration only (no pump, no flow sensor).
+
+  python -m tests.components.c03b_ams_check            live readout (Ctrl+C to stop)
+  python -m tests.components.c03b_ams_check --zero     10 s zero, both ports open to room air
+  python -m tests.components.c03b_ams_check --column 10
+        zero, then each sensor on an AIR-filled tube dipped so the water level inside
+        the tube is 10 cm below the surface -> expect rho*g*h = 979 Pa. Keeps the sensor dry.
+
+Options: --only dp_in|dp_out, --seconds N, --sim.  Results: data/ams_check_*.csv
+"""
+import argparse
+import csv
+import math
+import sys
+from datetime import datetime
+
+from microflow import config
+from microflow.hardware import build_hardware, close_all, open_all
+from microflow.run import DATA_ROOT
+
+RHO_G = 998.0 * 9.81           # water, Pa per m
+ZERO_MAX_PA = 50               # |zero| above this: offset shifted (damage?)
+ZERO_SD_MAX_PA = 10            # noisier than this at rest: suspect
+SPAN_TOL = 0.10                # column reading within 10 % (or 30 Pa) of rho*g*h
+
+
+def average(clock, dev, seconds, hz=50):
+    vals, temps, floor, errs = [], [], 0, 0
+    t_end = clock.now() + seconds
+    while clock.now() < t_end:
+        try:
+            r = dev.read()
+            vals.append(r.dp_pa)
+            temps.append(r.temp_c)
+            floor += r.at_floor
+        except OSError:
+            errs += 1
+        clock.sleep(1 / hz)
+    n = len(vals)
+    m = sum(vals) / n if n else math.nan
+    sd = math.sqrt(sum((v - m) ** 2 for v in vals) / (n - 1)) if n > 1 else math.nan
+    return {"n": n, "mean_pa": m, "sd_pa": sd, "temp_c": sum(temps) / n if n else math.nan,
+            "floor_frac": floor / n if n else math.nan, "i2c_errors": errs}
+
+
+def live(clock, devs):
+    print("Live readout (Pa, deg C). Ctrl+C to stop.")
+    print("  ".join(f"{k:>18s}" for k in devs))
+    try:
+        while True:
+            cells = []
+            for d in devs.values():
+                try:
+                    r = d.read()
+                    cells.append(f"{r.dp_pa:9.1f} Pa {r.temp_c:5.1f}C" + ("*" if r.at_floor else " "))
+                except OSError as e:
+                    cells.append(f"{'ERR ' + str(e)[:14]:>18s}")
+            print("  ".join(cells))
+            clock.sleep(0.5)
+    except KeyboardInterrupt:
+        print("\n(* = at sensor floor: pressure at or below zero)")
+
+
+def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--system", default="A")
+    p.add_argument("--zero", action="store_true")
+    p.add_argument("--column", type=float, default=None, metavar="CM")
+    p.add_argument("--only", choices=["dp_in", "dp_out"])
+    p.add_argument("--seconds", type=float, default=10)
+    p.add_argument("--sim", action="store_true")
+    a = p.parse_args(argv)
+    cfg = config.load(a.system)
+    names = [a.only] if a.only else list(cfg["system"]["dp_sensors"])
+    clock, devs = build_hardware(cfg, sim=a.sim, need=tuple(names))
+    errors = open_all(devs, strict=False)
+    for name, e in errors.items():
+        c = cfg["system"]["dp_sensors"][name]
+        print(f"FAIL  {name} (bus {c['bus']}, 0x{c['address']:02X}) not answering: {e}")
+    if not devs:
+        return False
+    rows, ok = [], not errors
+    try:
+        if a.zero is False and a.column is None:
+            live(clock, devs)
+            return ok
+        ask("Both ports of every sensor open to room air, tubes still. ENTER to zero... ")
+        zero = {}
+        for name, d in devs.items():
+            z = average(clock, d, a.seconds)
+            zero[name] = z["mean_pa"]
+            good = (z["n"] > 0 and abs(z["mean_pa"]) <= ZERO_MAX_PA and z["sd_pa"] <= ZERO_SD_MAX_PA
+                    and z["i2c_errors"] == 0)
+            ok &= good
+            print(f"{'PASS' if good else 'FAIL'}  {name} zero {z['mean_pa']:7.1f} Pa  SD {z['sd_pa']:5.2f}  "
+                  f"T {z['temp_c']:5.1f} C  at floor {z['floor_frac']:.0%}  n {z['n']}  i2c err {z['i2c_errors']}")
+            if z["floor_frac"] > 0.5:
+                print("      mostly at the floor: offset is negative, so it reads 0 (zero SD looks small)")
+            rows.append({"sensor": name, "test": "zero", "depth_cm": 0, "expected_pa": 0, **z})
+        if a.column is not None:
+            expect = RHO_G * a.column / 100
+            for name, d in devs.items():
+                ask(f"\n{name}: air-filled tube on its IN (+) port, water level in the tube "
+                    f"{a.column:g} cm below the surface. ENTER to measure... ")
+                m = average(clock, d, a.seconds)
+                got = m["mean_pa"] - zero[name]
+                err = got - expect
+                good = abs(err) <= max(SPAN_TOL * expect, 30) and m["floor_frac"] < 0.05
+                ok &= good
+                print(f"{'PASS' if good else 'FAIL'}  {name} {got:7.1f} Pa (zero-corrected)  expected {expect:6.1f}  "
+                      f"error {err:+6.1f} Pa ({err / expect:+.1%})  SD {m['sd_pa']:.2f}")
+                if m["floor_frac"] > 0.5:
+                    print("      reading at the floor: tube on the wrong port, leak, or sensor dead")
+                rows.append({"sensor": name, "test": "column", "depth_cm": a.column, "expected_pa": expect,
+                             **m, "zero_corrected_pa": got, "gain": got / expect})
+            if len(devs) == 2:
+                g = [r["gain"] for r in rows if r["test"] == "column"]
+                if abs(g[1]) > 0.1:
+                    print(f"\nGain dp_in / dp_out = {g[0] / g[1]:.3f} (1.00 = matched)")
+    finally:
+        close_all(devs)
+    data_root.mkdir(parents=True, exist_ok=True)
+    out = data_root / f"ams_check_{datetime.now():%Y%m%d_%H%M%S}.csv"
+    keys = sorted({k for r in rows for k in r}, key=lambda k: list(rows[-1]).index(k) if k in rows[-1] else 99)
+    with open(out, "w", newline="") as f:
+        w = csv.DictWriter(f, keys)
+        w.writeheader()
+        w.writerows(rows)
+    print(f"\nC03b {'PASS' if ok else 'FAIL'}   saved {out}")
+    return ok
+
+
+if __name__ == "__main__":
+    sys.exit(0 if main() else 1)

@@ -35,3 +35,9 @@ def test_missing_sensor_fails(tmp_path):
     ck, folder = t3_pretest.run_pretest(cfg, data_root=tmp_path, hardware=(clock, dev))
     assert ck.verdict() == "NO-GO" and folder is None
     assert any(r["id"] == "P1" and "dp_out" in r["check"] and r["result"] == "FAIL" for r in ck.rows)
+
+
+def test_ams_check_runs_in_sim(tmp_path):
+    from tests.components import c03b_ams_check
+    ok = c03b_ams_check.main(["--sim", "--zero"], ask=lambda _: "", data_root=tmp_path)
+    assert ok and list(tmp_path.glob("ams_check_*.csv"))
