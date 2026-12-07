@@ -1,5 +1,5 @@
 # Run data stays out of git (copy raw runs to the shared folder)
-data/
+/data/
 __pycache__/
 *.pyc
 .venv/
