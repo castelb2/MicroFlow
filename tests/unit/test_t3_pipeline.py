@@ -103,3 +103,15 @@ def test_flow_interpolated_between_steps():
     assert t3_fit._flow_at(pts, "r", 1.5) == pytest.approx(200.0)
     assert t3_fit._flow_at(pts, "r", 2.0) == 300.0
     assert t3_fit._flow_at(pts, "r", 2.5) is None                     # no extrapolation
+
+
+def test_bench_plan_rev3():
+    """The real bench plan (not the sim one): within the 3 V rating, ends past the 0.45 V stall."""
+    import yaml
+    from microflow import REPO_ROOT
+    t3 = yaml.safe_load(open(REPO_ROOT / "config/bench.yaml"))["t3"]
+    steps = t3_sweep.build_steps(t3, v_supply=7.8, max_v_eff=3.0)
+    v = [s.v_eff for s in steps if s.duty_pct > 0]
+    assert len(v) == 46 and max(v) <= 3.0 and min(v) < 0.45 < 0.5 < sorted(v)[2]
+    assert v == sorted(v, reverse=True)                                 # always descending
+    assert 24 <= sum(s.settle_s + s.log_s for s in steps) / 60 <= 27

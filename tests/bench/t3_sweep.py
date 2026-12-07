@@ -7,10 +7,11 @@ Logs flow, fluid temperature, air flag, every dP channel, and read time per row.
 Run tests.bench.t3_pretest first.
 
 Each run, descending (pump never restarts from rest near stall):
-  pump off (zero) -> 100, 80, 60, 40, 30 % -> 25.0 ... 15.0 % in 0.5 % steps
-  -> 14.75 ... 13.9 % (near stall) -> pump off (zero drift)
-Steps are effective voltages: the duties above are at reference_v_supply (7.4 V, the gravimetric
-test). With --vsupply V the duty becomes ref_duty x 7.4 / V, so V_eff (and flow) stay the same.
+  pump off (zero) -> 38, 34, 30 % -> 27.0 ... 15.0 % in 0.5 % steps
+  -> 14.0 ... 5.5 % in 0.5 % steps (low region and stall) -> pump off (zero drift)
+  (plan rev 3 in config/bench.yaml: 2.96 V down to 0.43 V at 7.8 V; about 25 min per run)
+Steps are effective voltages: the duties are at reference_v_supply (7.8 V, the gravimetric
+test). With --vsupply V the duty becomes ref_duty x 7.8 / V, so V_eff (and flow) stay the same.
 At each point: settle (logged, phase=settle) then log (phase=log, used for statistics).
 
 Usage (on the Pi, from the repo root):

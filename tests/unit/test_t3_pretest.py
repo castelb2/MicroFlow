@@ -24,7 +24,7 @@ def test_both_channels_sampled_together(tmp_path):
     ck, folder = t3_pretest.run_pretest(config.load("A"), sim=True, data_root=tmp_path)
     rows = list(csv.DictReader(open(folder / "samples.csv")))
     assert rows and all(r["chip1_pa"] != "nan" and r["chip2_pa"] != "nan" for r in rows)
-    on = [r for r in rows if r["phase"] == "log" and float(r["duty_pct"]) >= 39]
+    on = [r for r in rows if r["phase"] == "log" and float(r["duty_pct"]) >= 37]
     off = [r for r in rows if r["phase"] == "zero"]
     mean = lambda rs, k: sum(float(r[k]) for r in rs) / len(rs)
     assert mean(on, "chip1_pa") - mean(off, "chip1_pa") > 50          # chip dP with flow

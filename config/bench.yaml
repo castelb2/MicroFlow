@@ -8,19 +8,22 @@ t3:
   settle_s: 10               # per point, logged but excluded from statistics
   log_s: 20                  # per point, used for statistics
   zero_s: 60                 # pump off at start and end of each run
-  coarse_pct: [100, 80, 60, 40, 30]
-  fine: {start: 25.0, stop: 15.0, step: 0.5}
-  near_stall_pct: [14.75, 14.7, 14.6, 14.5, 14.4, 14.3, 14.2, 14.1, 14.0, 13.9]
-  fit_ranges_pct: [[15, 25], [15, 40]]
+  # Plan rev 3 (2026-12-07), from the new gravimetric reference and C07b stall search
+  # (stall 0.45 V, restart 0.50 V, 3 runs). At 7.8 V: 2.96 V top (3 V pump rating) to 0.43 V.
+  coarse_pct: [38, 34, 30]                     # 2.96, 2.65, 2.34 V
+  fine: {start: 27.0, stop: 15.0, step: 0.5}   # 2.11 -> 1.17 V (linear region)
+  near_stall_pct: [14.0, 13.5, 13.0, 12.5, 12.0, 11.5, 11.0, 10.5, 10.0, 9.5, 9.0,
+                   8.5, 8.0, 7.5, 7.0, 6.5, 6.0, 5.5]   # 1.09 -> 0.43 V: low region and stall
+  fit_ranges_pct: [[15, 38], [15, 27], [6.5, 14]]      # first = saved pump model; last = low region (not linear)
   stall_threshold_ul_min: 20 # below this the pump counts as stalled
-  matrix_targets_ul_min: [165, 250, 500, 1000, 1700]
+  matrix_targets_ul_min: [165, 250, 500, 1000, 1500]   # 1700 needs 3.19 V > pump rating
   gravimetric_csv: reference/gravimetric_pump_20261207_0240.csv
   gravimetric_density_g_ml: 1.005 # 0.9 % saline, 20-23 C (CRC Handbook NaCl(aq)); was 1.0 (water)
   quick: {settle_s: 2, log_s: 3, zero_s: 5}
 
 t3_pretest:
   zero_s: 20                 # pump off, loop full and still
-  sweep_pct: [40, 30, 20]    # descending; at 7.4 V ref = 2.96, 2.22, 1.48 V (all <= pump rating 3 V)
+  sweep_pct: [38, 30, 20]    # descending; at 7.8 V ref = 2.96, 2.34, 1.56 V (all <= pump rating 3 V)
   settle_s: 5
   log_s: 10
   stop_s: 10                 # after pump off, flow must fall below stop_flow_ul_min
