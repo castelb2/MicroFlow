@@ -4,7 +4,7 @@ t3:
   # Effective voltage V_eff = duty/100 x V_supply is what drives the pump. All duty values in
   # this file are duties AT reference_v_supply (the gravimetric test). At another supply voltage
   # the scripts scale the duty so each step keeps the same V_eff (capped at 100 %).
-  reference_v_supply: 7.4    # V at the TB6612 VM during the gravimetric test (ASSUMED: confirm)
+  reference_v_supply: 7.4    # gravimetric test: 7.4 V nominal 2S battery; actual VM not recorded (likely 7.0-8.4 V)
   settle_s: 10               # per point, logged but excluded from statistics
   log_s: 20                  # per point, used for statistics
   zero_s: 60                 # pump off at start and end of each run
