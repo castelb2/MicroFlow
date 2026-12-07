@@ -29,9 +29,11 @@ def pump_curve(duty_pct: float) -> float:
 
 
 class SimPump:
-    def __init__(self, clock, supply_v: float = 7.4, tau_s: float = 1.5, **_):
+    def __init__(self, clock, supply_v: float = 7.4, tau_s: float = 1.5, max_v_eff: float = None, **_):
         self.clock = clock
         self.supply_v = supply_v
+        self.max_v_eff = max_v_eff
+        self.limited = 0
         self.tau = tau_s
         self.duty_pct = 0.0
         self._q = 0.0
@@ -42,7 +44,8 @@ class SimPump:
 
     def set_duty(self, pct: float) -> None:
         self.flow()                       # advance the lag before changing input
-        self.duty_pct = min(max(float(pct), 0.0), 100.0)
+        from microflow.drivers.pump_tb6612 import cap_duty
+        self.duty_pct = cap_duty(self, pct)
 
     def stop(self) -> None:
         self.set_duty(0)

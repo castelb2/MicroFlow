@@ -20,7 +20,7 @@ t3:
 
 t3_pretest:
   zero_s: 20                 # pump off, loop full and still
-  sweep_pct: [60, 30, 20]    # descending, pump never started near stall
+  sweep_pct: [40, 30, 20]    # descending; at 7.4 V ref = 2.96, 2.22, 1.48 V (all <= pump rating 3 V)
   settle_s: 5
   log_s: 10
   stop_s: 10                 # after pump off, flow must fall below stop_flow_ul_min

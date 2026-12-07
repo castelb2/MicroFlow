@@ -49,7 +49,9 @@ pump:
   stby_pin: 22               # STBY
   pwm_hz: 100                # gpiozero default, as used for the gravimetric test
   reverse: true              # 2026-12-07: C07 showed liquid against the SLF3S arrow with false
-  supply_v: 7.4              # TB6612 VM. Pump is rated 6 V: 100 % duty exceeds it.
+  supply_v: 7.4              # TB6612 VM (pass the measured value with --vsupply)
+  max_v_eff: 3.0             # pump motor rated 3 V (9500 rpm, 3 rollers): duty x supply is capped here
+                             # by the driver, and T3/pretest skip steps above it. Raise only on purpose.
 
 sampling:
   target_hz: 200             # combined polling rate: flow + both dP sensors

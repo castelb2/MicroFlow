@@ -195,7 +195,7 @@ def _flow_at(points, run, v):
     between the nearest steps either side (no extrapolation; not across a stalled step)."""
     ps = sorted((p for p in points if p["run"] == run), key=lambda p: p["v_eff"])
     for p in ps:
-        if abs(p["v_eff"] - v) < 1e-6:
+        if abs(p["v_eff"] - v) < 1e-3:                # same step (CSV rounding)
             return p["flow"]
     lo = [p for p in ps if p["v_eff"] < v]
     hi = [p for p in ps if p["v_eff"] > v]

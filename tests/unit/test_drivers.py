@@ -88,3 +88,13 @@ def test_slf3s_open_survives_id_read_error(monkeypatch):
     s = flow_slf3s.SLF3S(bus=1, address=0x08, counts_per_ul_min=0.5)
     s.open()
     assert s.info["product_number"] == "unread" and s.read().flow_ul_min == 200
+
+
+def test_pump_duty_capped_at_rated_voltage():
+    from microflow.drivers.sim import SimPump
+    from microflow.run import SimClock
+    p = SimPump(SimClock(), supply_v=7.8, max_v_eff=3.0)
+    p.set_duty(100)
+    assert abs(p.duty_pct - 100 * 3.0 / 7.8) < 1e-9 and p.limited == 1
+    p.set_duty(30)                                  # 2.34 V: allowed
+    assert p.duty_pct == 30 and p.limited == 1

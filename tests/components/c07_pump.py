@@ -20,9 +20,12 @@ def main(argv=None) -> bool:
     p.add_argument("--duty", type=float, default=30)
     p.add_argument("--seconds", type=float, default=20)
     p.add_argument("--sim", action="store_true")
+    p.add_argument("--vsupply", type=float, default=None, help="measured pump supply (VM), V")
     a = p.parse_args(argv)
     cfg = config.load(a.system)
     clock, dev = open_hardware(cfg, sim=a.sim)
+    if a.vsupply is not None:
+        dev["pump"].supply_v = a.vsupply
     run = Run("C07", "pump", cfg["system"]["system"], clock, meta={"duty": a.duty, "sim": a.sim})
     hub = SensorHub(clock, dev, run.csv("samples.csv", sample_header(dp_names(dev))),
                     cfg["system"]["sampling"]["target_hz"], primary=cfg["system"].get("primary_dp"))

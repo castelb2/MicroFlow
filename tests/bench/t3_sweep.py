@@ -57,7 +57,8 @@ def duty_for(ref_duty_pct: float, v_ref: float, v_supply: float) -> float:
     return min(100.0, ref_duty_pct * v_ref / v_supply)
 
 
-def build_steps(t3: dict, quick: bool = False, v_supply: float = None) -> list:
+def build_steps(t3: dict, quick: bool = False, v_supply: float = None, max_v_eff: float = None) -> list:
+    """Step plan. Steps whose V_eff is above max_v_eff (pump rating) are left out."""
     timing = dict(t3["quick"]) if quick else {k: t3[k] for k in ("settle_s", "log_s", "zero_s")}
     settle, log, zero = timing["settle_s"], timing["log_s"], timing["zero_s"]
     f = t3["fine"]
@@ -70,6 +71,8 @@ def build_steps(t3: dict, quick: bool = False, v_supply: float = None) -> list:
     plan += [("zero_end", 0.0, 0.0, zero)]
     v_ref = t3["reference_v_supply"]
     v_supply = v_ref if v_supply is None else v_supply
+    if max_v_eff:
+        plan = [p for p in plan if p[1] / 100 * v_ref <= max_v_eff + 1e-9]
     return [Step(i, seg, round(duty_for(d, v_ref, v_supply), 4), s, l, d / 100 * v_ref, d)
             for i, (seg, d, s, l) in enumerate(plan)]
 
@@ -79,8 +82,7 @@ def run_once(cfg, steps, args, repeat_no, resume_at=0, data_root=DATA_ROOT) -> s
     v_supply = args.vsupply if args.vsupply is not None else sys_cfg["pump"]["supply_v"]
     need = ("pump", "flow") if args.no_dp else None
     clock, dev = open_hardware(cfg, sim=args.sim, need=need)
-    if args.sim:
-        dev["pump"].supply_v = v_supply                # simulated pump responds to V_eff
+    dev["pump"].supply_v = v_supply                    # duty cap (and the sim pump) use it
     names = dp_names(dev)
     roles = {n: sys_cfg["dp_sensors"][n].get("role", "chip") for n in names}
     meta = {"fluid": "0.9% saline", "operator": args.operator, "notes": args.notes,
@@ -177,7 +179,12 @@ def main(argv=None, data_root=DATA_ROOT) -> list:
     cfg = config.load(args.system)
     t3 = cfg["bench"]["t3"]
     v_supply = args.vsupply if args.vsupply is not None else cfg["system"]["pump"]["supply_v"]
-    steps = build_steps(t3, args.quick, v_supply)
+    vmax = cfg["system"]["pump"].get("max_v_eff")
+    steps = build_steps(t3, args.quick, v_supply, vmax)
+    skipped = len(build_steps(t3, args.quick, v_supply)) - len(steps)
+    if skipped:
+        print(f"Pump rated {vmax} V: {skipped} step(s) above that V_eff left out "
+              f"(pump.max_v_eff in config/system_{args.system}.yaml)")
     capped = [s for s in steps if s.duty_pct >= 100 and s.ref_duty_pct * t3["reference_v_supply"] > 100 * v_supply]
     print(f"V_supply {v_supply} V (reference {t3['reference_v_supply']} V): duties scaled by "
           f"{t3['reference_v_supply'] / v_supply:.3f} to keep V_eff")

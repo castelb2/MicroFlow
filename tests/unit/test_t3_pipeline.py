@@ -42,7 +42,7 @@ def test_sweep_writes_run_folders(sim_runs):
         meta = json.loads(open(f"{f}/metadata.json").read())
         assert meta["status"] == "ok" and meta["v_supply"] == 7.4
         with open(f"{f}/steps.csv") as fh:
-            assert len(list(csv.DictReader(fh))) == 38
+            assert len(list(csv.DictReader(fh))) == 35      # 100, 80, 60 % skipped: above 3 V rating
     with open(root / "run_log.csv") as fh:
         assert len(list(csv.DictReader(fh))) == 2
 
@@ -94,7 +94,7 @@ def test_other_supply_voltage_keeps_v_eff(tmp_path):
     assert res["stall_duty"] == 13.9                                   # same V_eff as at 7.4 V
     assert res["pooled"]["15-25"]["slope"] == pytest.approx(210, rel=0.10)
     shared = [c for c in res["compare"] if c["q_gravimetric"] > 0 and c["duty_ref_pct"] >= 15]
-    assert len(shared) >= 5 and all(abs(c["error_pct"]) < 5 for c in shared)
+    assert len(shared) >= 4 and all(abs(c["error_pct"]) < 5 for c in shared)
 
 
 def test_flow_interpolated_between_steps():

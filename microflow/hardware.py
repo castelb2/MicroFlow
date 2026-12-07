@@ -21,7 +21,7 @@ def build_hardware(cfg: dict, sim: bool = False, need=None):
     if sim:
         from microflow.drivers import sim as simdrv
         clock = SimClock()
-        pump = simdrv.SimPump(clock, supply_v=s["pump"]["supply_v"])
+        pump = simdrv.SimPump(clock, supply_v=s["pump"]["supply_v"], max_v_eff=s["pump"].get("max_v_eff"))
         devices = {"pump": pump, "flow": simdrv.SimFlowSensor(pump)}
         for i, (name, c) in enumerate(dp_cfg.items()):
             devices[name] = simdrv.SimDpSensor(pump, role=c.get("role", "chip"), seed=10 + i,

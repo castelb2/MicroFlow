@@ -105,8 +105,8 @@ def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None, v_supply=Non
            f"{sys_cfg['flow_sensor']['model']} product {info.get('product_number', '?')} "
            f"serial {info.get('serial', '?')}")
 
-    if sim:
-        dev["pump"].supply_v = v_supply
+    if "pump" in dev:
+        dev["pump"].supply_v = v_supply                 # duty cap uses the measured supply
     names = dp_names(dev)
     chips = [n for n in names if dp_cfg.get(n, {}).get("role", "chip") == "chip"]
     opens = [n for n in names if dp_cfg.get(n, {}).get("role") == "open"]
@@ -175,7 +175,8 @@ def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None, v_supply=Non
         points = []
         print(f"\n-- pump sweep at V_supply {v_supply} V (duties scaled x{v_ref / v_supply:.3f} "
               f"to match the {v_ref} V gravimetric V_eff) --")
-        for i, duty in enumerate(pt["sweep_pct"], start=1):
+        vmax = sys_cfg["pump"].get("max_v_eff") or math.inf
+        for i, duty in enumerate([d for d in pt["sweep_pct"] if d / 100 * v_ref <= vmax + 1e-9], start=1):
             set_pct = duty_for(duty, v_ref, v_supply)
             pump.set_duty(set_pct)
             run.event(f"pretest ref duty {duty} -> duty {set_pct:.2f} at {v_supply} V")
