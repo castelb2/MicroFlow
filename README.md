@@ -82,6 +82,17 @@ It steps the effective voltage from 2.96 V down to 1.1 V, 120 s per point, loggi
 you tare before and type the mass (mg) after each point. `--apply` points `config/bench.yaml` at
 the new `reference/gravimetric_pump_<date>.csv` and sets `reference_v_supply` to the VM used.
 
+**Low-range gravimetric** (1.0 → 0.5 V in 0.1 V steps, 120 s each, about 15 min). Same setup; each
+point starts with a 0.3 s kick at 1.2 V because the pump only restarts from rest at about 0.50 V.
+It writes `reference/gravimetric_pump_low_<date>.csv` and leaves the T3 reference alone:
+```bash
+python -m tests.bench.gravimetric_low --vsupply 7.8
+```
+Plot it with the main reference and the stall searches (kept out of the straight-line fit):
+```bash
+python -m analysis.pump_plot --low reference/gravimetric_pump_low_<date>.csv --stall data/<C07b runs>
+```
+
 2. **Pretest** (about 2 min): checks every device, zeros (chip1 vs datasheet ±1 %FSO), flow
    direction, flow vs gravimetric, chip ΔP > 0 (port 1 on the inlet), the flow stopping with the
    pump off, both dP channels valid in every row (P21) and chip2 unaffected by the pump (P22). Prints PASS/WARN/FAIL per check and GO/NO-GO:

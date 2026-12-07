@@ -1,4 +1,6 @@
 """Gravimetric reference script on simulated hardware."""
+from pathlib import Path
+
 import pytest
 
 from analysis.t3_fit import load_gravimetric
@@ -52,3 +54,30 @@ def test_pump_plot_with_stall_search(tmp_path):
     assert res["fit"]["slope"] == pytest.approx(612, rel=0.01) and res["fit"]["r2"] > 0.99
     assert res["stall"][0][1]["stall_v"] == 1.0
     assert (res["out"] / "summary.md").exists() and (res["out"] / "points.csv").exists()
+
+
+def test_low_range_with_kick(tmp_path, capsys):
+    from analysis import pump_plot
+    from microflow import REPO_ROOT
+    from tests.bench import gravimetric_low
+    state = {}
+
+    def ask(prompt):
+        if "TARE" in prompt:
+            state["v"] = float(prompt.split("V_eff ")[1].split(" V")[0])
+            return ""
+        return f"{pump_curve(state['v'] / 7.4 * 100) / 60 * 120 * 1.005:.1f}"   # ideal beaker mass
+
+    ref = gravimetric_low.run(["--sim", "--vsupply", "7.8", "--v-eff", "1.2", "1.1"], ask=ask,
+                              data_root=tmp_path, ref_dir=tmp_path)
+    out = capsys.readouterr().out
+    assert "kick at 1.2 V" in out and "gravimetric_pump_low_" in ref
+    rows = pump_plot.read_reference(Path(ref), 1.005, 7.8)
+    assert [round(r["v_eff"], 2) for r in rows] == [1.2, 1.1]
+    for r in rows:   # kick excess removed: beaker is at or below the ideal, by at most a few µL
+        assert pump_curve(r["v_eff"] / 7.4 * 100) - 5 <= r["q_grav"] <= pump_curve(r["v_eff"] / 7.4 * 100) + 0.5
+    res = pump_plot.make(REPO_ROOT / "reference/gravimetric_pump_20261207_0240.csv", low_paths=[ref],
+                         out_root=tmp_path)
+    assert res["fit"]["slope"] == pytest.approx(612, rel=0.01) and len(res["low"]) == 2   # low not in fit
+    with pytest.raises(SystemExit):
+        gravimetric_low.run(["--sim", "--vsupply", "7.8", "--apply"])

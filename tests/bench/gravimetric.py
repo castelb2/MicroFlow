@@ -35,7 +35,8 @@ DEFAULT_V_EFF = [2.96, 2.5, 2.0, 1.5, 1.25, 1.1]     # descending, stall region 
 REF_HEADER = ["Pump Rate", "Mass (of saline) in g", "Seconds", "Gravimetric Flow Rate (Qg) mL/min",
               "Volumetric Flow Rate (Q) mL/min", "Tubing ID (in mm)", "Uncertainty (mg)",
               "Supply VM (V)", "V_eff (V)", "SLF3S mean (uL/min)", "SLF3S SD (uL/min)", "Air samples"]
-POINT_HEADER = ["point", "duty_pct", "v_supply", "v_eff", "seconds", "mass_mg", "q_grav_ul_min",
+POINT_HEADER = ["point", "duty_pct", "v_supply", "v_eff", "seconds", "kick_v", "kick_s", "kick_excess_ul",
+                "mass_mg", "q_grav_ul_min",
                 "q_sensor_ul_min", "q_sensor_sd", "sensor_vs_grav_pct", "air_samples", "fluid_temp_c",
                 "i2c_errors", "n", "status"]
 
@@ -61,7 +62,8 @@ def apply_to_config(ref_rel: str, v_supply: float) -> None:
     p.write_text(s)
 
 
-def run(argv=None, ask=input, data_root=DATA_ROOT, ref_dir=None) -> str:
+def run(argv=None, ask=input, data_root=DATA_ROOT, ref_dir=None, ref_prefix="gravimetric_pump",
+        run_name="reference") -> str:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--system", default="A")
     p.add_argument("--vsupply", type=float, required=True, help="measured pump supply VM (V), pump running")
@@ -69,6 +71,9 @@ def run(argv=None, ask=input, data_root=DATA_ROOT, ref_dir=None) -> str:
     p.add_argument("--v-eff", type=float, nargs="+", default=DEFAULT_V_EFF, help="effective voltages (V)")
     p.add_argument("--density", type=float, default=None, help="g/mL (default: bench.yaml, saline 1.005)")
     p.add_argument("--tubing-id-mm", default="", help="pump-head tube ID, for the record")
+    p.add_argument("--kick-v", type=float, default=None,
+                   help="start each point with a short kick at this V_eff (pump may not start from rest)")
+    p.add_argument("--kick-s", type=float, default=0.3, help="kick length (s), part of --seconds")
     p.add_argument("--apply", action="store_true", help="point bench.yaml at the new reference file")
     p.add_argument("--sim", action="store_true")
     a = p.parse_args(argv)
@@ -85,9 +90,10 @@ def run(argv=None, ask=input, data_root=DATA_ROOT, ref_dir=None) -> str:
     dev["pump"].supply_v = a.vsupply
     names = dp_names(dev)
     stamp = datetime.now()
-    run_ = Run("GRAV", "reference", sys_cfg["system"], clock, data_root=data_root,
+    run_ = Run("GRAV", run_name, sys_cfg["system"], clock, data_root=data_root,
                meta={"sim": a.sim, "v_supply": a.vsupply, "seconds": a.seconds, "density_g_ml": rho,
-                     "v_eff_points": points, "tubing_id_mm": a.tubing_id_mm,
+                     "v_eff_points": points, "kick_v": a.kick_v,
+                     "kick_s": a.kick_s if a.kick_v else 0, "tubing_id_mm": a.tubing_id_mm,
                      "flow_sensor": {**sys_cfg["flow_sensor"], **getattr(dev["flow"], "info", {})},
                      "pump": sys_cfg["pump"], "method": "open outlet, beaker tared before each point, "
                      "pump on for exactly `seconds`; Q = mass / density / seconds"})
@@ -96,7 +102,9 @@ def run(argv=None, ask=input, data_root=DATA_ROOT, ref_dir=None) -> str:
     pts = run_.csv("points.csv", POINT_HEADER)
     ref_rows, status = [], "ok"
     print(f"\nGravimetric reference at VM {a.vsupply} V, {a.seconds:g} s per point, "
-          f"V_eff {', '.join(f'{v:g}' for v in points)} V")
+          f"V_eff {', '.join(f'{v:g}' for v in points)} V"
+          + (f", each started with a {a.kick_s:g} s kick at {a.kick_v:g} V" if a.kick_v else ""))
+    thr = t3["stall_threshold_ul_min"]
     try:
         i = 0
         while i < len(points):
@@ -106,13 +114,22 @@ def run(argv=None, ask=input, data_root=DATA_ROOT, ref_dir=None) -> str:
                 "TARE the balance, then ENTER to start... ")
             run_.event(f"point {i + 1} start: V_eff {v} duty {duty}")
             st = RunningStats()
+            kick_s, kick_q = 0.0, 0.0
+            if a.kick_v:
+                ks = RunningStats()
+                dev["pump"].set_duty(100 * a.kick_v / a.vsupply)
+                hub.run_for(a.kick_s, i + 1, "kick", ks)
+                kick_s, kick_q = a.kick_s, ks.mean_sd("flow")[0]
             dev["pump"].set_duty(duty)
-            hub.run_for(a.seconds, i + 1, "log", st)
+            hub.run_for(a.seconds - kick_s, i + 1, "log", st)
             dev["pump"].stop()
             run_.event(f"point {i + 1} pump off")
             q, qsd = st.mean_sd("flow")
             temp, _ = st.mean_sd("temp")
             print(f"  pump off. SLF3S {q:.1f} ± {qsd:.1f} µL/min, air {st.air}, i2c errors {st.errors}")
+            if q < thr:
+                print(f"  WARNING: flow {q:.0f} µL/min is below the stall threshold ({thr} µL/min): "
+                      "the pump stalled (type redo" + ("" if a.kick_v else ", or rerun with --kick-v 1.2") + ")")
             if st.air:
                 print("  WARNING: air in line during this point: the sensor value is not valid (type redo)")
             while True:
@@ -129,12 +146,16 @@ def run(argv=None, ask=input, data_root=DATA_ROOT, ref_dir=None) -> str:
             if ans == "skip":
                 i += 1
                 continue
-            qg = ans / 1000 / rho / a.seconds * 60 * 1000          # µL/min
+            # kick: the extra volume pumped above the target flow during the kick is taken off
+            excess = max(0.0, (kick_q - q) * kick_s / 60) if math.isfinite(kick_q) else 0.0   # µL
+            qg = (ans / rho - excess) / a.seconds * 60                # µL/min (mg / (g/mL) = µL)
             err = (q - qg) / qg * 100 if qg > 0 else math.nan
             print(f"  beaker {qg:.1f} µL/min, sensor {q:.1f} µL/min ({err:+.1f} %)")
-            pts.write([i + 1, duty, a.vsupply, v, a.seconds, ans, f"{qg:.2f}", f"{q:.2f}", f"{qsd:.2f}",
+            pts.write([i + 1, duty, a.vsupply, v, a.seconds, a.kick_v or "", kick_s, f"{excess:.2f}", ans,
+                       f"{qg:.2f}", f"{q:.2f}", f"{qsd:.2f}",
                        f"{err:.2f}", st.air, f"{temp:.2f}", st.errors, st.n, "ok"])
-            ref_rows.append([f"{duty:g}%", f"{ans / 1000:.4f}", f"{a.seconds:g}", f"{qg / 1000:.4f}", "",
+            ref_rows.append([f"{duty:g}%", f"{(ans - excess * rho) / 1000:.4f}",
+                             f"{a.seconds:g}", f"{qg / 1000:.4f}", "",
                              a.tubing_id_mm, "+/- 0.5", a.vsupply, v, f"{q:.1f}", f"{qsd:.1f}", st.air])
             i += 1
     except KeyboardInterrupt:
@@ -147,7 +168,7 @@ def run(argv=None, ask=input, data_root=DATA_ROOT, ref_dir=None) -> str:
         print("No points recorded.")
         return ""
     ref_dir = ref_dir or (REPO_ROOT / "reference")
-    ref = ref_dir / f"gravimetric_pump_{stamp:%Y%m%d_%H%M}.csv"
+    ref = ref_dir / f"{ref_prefix}_{stamp:%Y%m%d_%H%M}.csv"
     with open(ref, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(REF_HEADER)
