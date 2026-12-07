@@ -10,23 +10,30 @@ flow_sensor:
                              # (SLF3S-0600F would be 10 per uL/min.)
   counts_per_deg_c: 200.0
 
-# Flow loop: pump -> SLF3S -> AMS (dp_in) -> PDMS chip -> AMS (dp_out) -> pump
-# Each AMS5915 measures its tap against room air (+ port on the fluid, - port open).
-# Chip dP = dp_in - dp_out. Both parts answer at 0x28, so they sit on separate buses:
-#   bus 1 = GPIO2/3 (SDA/SCL);  bus 3 = GPIO4/5 via "dtoverlay=i2c-gpio,bus=3,i2c_gpio_sda=4,i2c_gpio_scl=5" (software I2C, works on every Pi model; needs pull-ups).
+# Flow loop: pump -> SLF3S -> PDMS chip 1 -> pump.
+# Each AMS5915-0100-D sits ACROSS one chip: port 1 (+) = chip inlet, port 2 (-) = chip outlet,
+# so it reads chip dP directly (datasheet p. 7: differential, p1 >= p2).
+# The payload will carry two chips, one AMS each, on one Pi. For now only chip 1 is plumbed;
+# chip2's sensor has BOTH ports open (reads its zero) to prove both channels log together.
+# Both parts answer at 0x28, so they sit on separate buses:
+#   bus 1 = GPIO2/3 (pins 3/5);  bus 3 = GPIO4/5 (pins 7/29) via
+#   "dtoverlay=i2c-gpio,bus=3,i2c_gpio_sda=4,i2c_gpio_scl=5" (software I2C; needs pull-ups).
+primary_dp: chip1            # the chip T3 analyses (dp_chip_pa column)
 dp_sensors:
-  dp_in:
+  chip1:
     model: AMS5915-0100-D
-    position: chip inlet (after the flow sensor)
-    bus: 3                   # GPIO4/5 (pins 7/29) - as wired 2026-12-06
+    role: chip               # across chip 1 (port 1 inlet, port 2 outlet)
+    position: across chip 1 (port 1 = inlet, port 2 = outlet); zero +3 Pa (C03b 2026-12-06, was dp_in)
+    bus: 3                   # GPIO4/5 (pins 7/29)
     address: 0x28
     p_min_mbar: 0.0
     p_max_mbar: 100.0
     counts_min: 1638         # 10 % of 14-bit span = p_min
     counts_max: 14745        # 90 % of 14-bit span = p_max
-  dp_out:
+  chip2:
     model: AMS5915-0100-D
-    position: chip outlet (before the pump)
+    role: open               # both ports open until chip 2 is plumbed
+    position: chip 2 placeholder, both ports open; zero -33 Pa (C03b 2026-12-06, was dp_out)
     bus: 1                   # GPIO2/3 (pins 3/5), shared with the flow sensor
     address: 0x28
     p_min_mbar: 0.0

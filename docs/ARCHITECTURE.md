@@ -237,7 +237,7 @@ Usage: `python -m tests.components.c02_flow --system A`.
 |----|--------|------|--------|------|-----|
 | C01 | `c01_bus_scan.py` | I²C + SPI | Every expected address/ID answers | All found | SW-01 |
 | C02 | `c02_flow.py` | SLF3S | ID; 60 s still fluid: offset, noise, air flag; achieved rate | Flag clear | SW-01, SW-03 |
-| C03 | `c03_dp.py` | AMS5915 | 120 s zero mean/SD; status bits | SD ≤ 1.7 Pa | SW-10 |
+| C03 | `c03_dp.py` | AMS5915 × 2 (`chip1`, `chip2`), read together | 120 s zero mean/SD; status bits; rows with both read | SD ≤ 1.7 Pa | SW-10 |
 | C04 | `c04_imu.py` | BNO055 | ID; 60 s rest: \|a\| ≈ 1 g; gyro bias | \|a\| = 1 ± 0.05 g | SW-01 |
 | C05 | `c05_adxl355.py` | ADXL355 | ID, ±2 g; 60 s rest per-axis mean/SD; achieved rate | SD ≤ 1 mg | SW-09 |
 | C06 | `c06_baro.py` | BMP388 | ID; 60 s plausible P, T | In room range | SW-01 |

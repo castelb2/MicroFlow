@@ -58,6 +58,17 @@ def test_fit_recovers_gravimetric_curve(sim_runs):
     shared = [c for c in res["compare"] if c["q_gravimetric"] > 0 and c["duty_pct"] >= 15]
     assert shared and all(abs(c["error_pct"]) < 5 for c in shared)
     assert (res["out"] / "report.md").exists()
+    report = (res["out"] / "report.md").read_text()
+    assert "Simultaneous dP channels" in report and "| chip2 | open |" in report
+
+
+def test_step_summary_has_both_channels(sim_runs):
+    root, folders = sim_runs
+    rows = list(csv.DictReader(open(f"{folders[0]}/step_summary.csv")))
+    assert all(float(r["chip1_valid"]) == 1 and float(r["chip2_valid"]) == 1 for r in rows)
+    zero = float(rows[0]["chip2_mean"])
+    assert all(abs(float(r["chip2_mean"]) - zero) < 2 for r in rows)    # open sensor stays put
+    assert float(rows[1]["chip1_mean"]) > float(rows[0]["chip1_mean"]) + 50
 
 
 def test_sweep_without_dp_sensors(tmp_path):

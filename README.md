@@ -24,19 +24,21 @@ source .venv/bin/activate
 pip install -e ".[pi,dev]"
 ```
 
-Flow loop: **pump → SLF3S-1300F → AMS (dp_in) → PDMS chip → AMS (dp_out) → pump**.
-Each AMS5915 has its + port on the fluid tap and its − port open to the room; chip ΔP = dp_in − dp_out.
+Flow loop: **pump → SLF3S-1300F → PDMS chip 1 → pump**.
+Each AMS5915 sits **across one chip**: port 1 (+, lower-right tube near pin 4) on the chip **inlet**, port 2 (−) on the chip **outlet**, so it reads chip ΔP directly.
+The flight payload will have two chips on one Pi. For now only chip 1 exists: `chip1` is across it, and `chip2` has **both ports open**. Both are read in every sample row to prove one Pi can log two chips at once.
+Use short, level air lines between each tap and the sensor (`docs/procedures/C03b_AMS_check.md` §7).
 
 Wiring (system A):
 
 | Part | Power | I²C | Bus |
 |------|-------|-----|-----|
 | SLF3S-1300F | **3.3 V** | SDA GPIO2, SCL GPIO3 | 1 (0x08) |
-| AMS5915 dp_in (chip inlet) | its rated supply | **SDA GPIO4, SCL GPIO5** | **3 (0x28)** |
-| AMS5915 dp_out (chip outlet) | its rated supply | SDA GPIO2, SCL GPIO3 | 1 (0x28) |
+| AMS5915 `chip1` (across chip 1; zero +3 Pa, was "dp_in") | its rated supply | **SDA GPIO4, SCL GPIO5** | **3 (0x28)** |
+| AMS5915 `chip2` (ports open, chip 2 later; zero −33 Pa, was "dp_out") | its rated supply | SDA GPIO2, SCL GPIO3 | 1 (0x28) |
 | TB6612 | VM 7.4 V, VCC 3.3 V | PWMA GPIO18, AIN1 GPIO23, AIN2 GPIO24, STBY GPIO22 | — |
 
-Both AMS5915 parts answer at 0x28, so dp_in sits on its own bus (`i2c-gpio` overlay above; the hardware `i2c3` overlay exists only on a Pi 4).
+Both AMS5915 parts answer at 0x28, so `chip1` sits on its own bus (`i2c-gpio` overlay above; the hardware `i2c3` overlay exists only on a Pi 4).
 GPIO4/5 have no built-in pull-ups: add 4.7 kΩ from SDA and SCL to 3.3 V unless the sensor board has them.
 All numbers are in `config/system_A.yaml` and `config/bench.yaml`.
 
@@ -62,9 +64,9 @@ Run everything from the repo folder with the venv active (`source .venv/bin/acti
    ```bash
    python -m tests.components.c07_pump --duty 30
    ```
-2. **Pretest** (about 2 min): checks every device, zeros, tap level, flow direction, flow vs
-   gravimetric, pressure falling across the chip, outlet clipping, and the flow stopping with the
-   pump off. Prints PASS/WARN/FAIL per check and GO/NO-GO:
+2. **Pretest** (about 2 min): checks every device, zeros (chip1 vs datasheet ±1 %FSO), flow
+   direction, flow vs gravimetric, chip ΔP > 0 (port 1 on the inlet), the flow stopping with the
+   pump off, both dP channels valid in every row (P21) and chip2 unaffected by the pump (P22). Prints PASS/WARN/FAIL per check and GO/NO-GO:
    ```bash
    python -m tests.bench.t3_pretest
    ```

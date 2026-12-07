@@ -24,10 +24,12 @@ t3_pretest:
   expected_flow_tol: 0.15    # vs gravimetric at the same duty
   max_flow_zero_ul_min: 5
   stop_flow_ul_min: 10
-  max_level_offset_pa: 10    # |dp_in - dp_out| at rest; 1 cm height ~ 98 Pa
+  zero_accuracy_fso: 0.010   # chip sensor zero vs AMS5915 datasheet total error (±1 %FSO = 100 Pa)
+  min_valid_fraction: 0.99   # share of rows with a good reading, per dP channel and phase
+  max_open_shift_pa: 5       # open-port sensor: max change with the pump on
   temp_range_c: [15, 35]
   min_sample_hz: 100
-  max_floor_fraction: 0.05   # share of samples clipped at the sensor's zero
+  max_floor_fraction: 0.05   # share of samples at or below the sensor's zero
   max_r_hyd_cv: 0.20         # chip dP / Q should be ~constant across the sweep
   model_r_hyd_pa_s_m3: 3.16e+10  # paper model (workbook Inputs), for comparison only
 

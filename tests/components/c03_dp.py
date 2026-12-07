@@ -1,4 +1,5 @@
-"""C03: both AMS5915 sensors (dp_in, dp_out): zero and noise (pump off, loop full and still, taps level).
+"""C03: every AMS5915 in config (chip1 across chip 1, chip2 ports open): zero and noise, read together
+(pump off, loop full and still).
 
 Pass: no I2C errors and zero SD <= limits.dp_zero_sd_pa (1.7 Pa) for each sensor.
 Note: the -D part clips below zero; if many samples sit on the floor, SD reads low.
@@ -18,10 +19,12 @@ def main(argv=None) -> bool:
     p.add_argument("--seconds", type=float, default=120)
     p.add_argument("--sim", action="store_true")
     a = p.parse_args(argv)
-    limit = config.load(a.system)["bench"]["limits"]["dp_zero_sd_pa"]
-    stats, status, _ = zero_test("C03", ("dp_in", "dp_out"), a.seconds, a.system, a.sim)
+    cfg = config.load(a.system)
+    limit = cfg["bench"]["limits"]["dp_zero_sd_pa"]
+    keys = tuple(cfg["system"]["dp_sensors"])
+    stats, status, _ = zero_test("C03", keys, a.seconds, a.system, a.sim)
     ok = status == "ok" and stats.n > 0 and stats.errors == 0
-    for k in ("dp_in", "dp_out"):
+    for k in keys:
         _, sd = stats.mean_sd(k)
         ok &= sd <= limit
         if stats.floor_fraction(k) > 0.05:

@@ -86,20 +86,17 @@ class SimFlowSensor:
 
 
 class SimDpSensor:
-    """Gauge pressure at one chip tap (+ port on fluid, - port to air), one-directional like the -D part.
+    """AMS5915-0100-D mounted across a chip (port 1 inlet, port 2 outlet): reads R_chip * Q.
 
-    Loop: pump -> flow sensor -> dp_in -> chip -> dp_out -> pump.
-    dp_in  = (R_chip + R_return) * Q + offset
-    dp_out =           R_return  * Q + offset
-    so dp_in - dp_out = R_chip * Q (the paper's model resistance).
+    role "chip": dP = R_chip * Q + offset (R_chip = the paper's model resistance)
+    role "open": both ports open, reads only its offset (and noise).
+    Like the real part it reads a little below zero (no hard clip); at_floor marks dP <= 0.
     """
 
-    def __init__(self, pump: SimPump, tap: str = "dp_in", r_chip_pa_s_m3: float = 3.16e10,
-                 r_return_frac: float = 0.2, offset_pa: float = 3.0, noise_pa: float = 1.0,
-                 seed: int = 2, **_):
+    def __init__(self, pump: SimPump, role: str = "chip", r_chip_pa_s_m3: float = 3.16e10,
+                 offset_pa: float = 3.0, noise_pa: float = 1.0, seed: int = 2, **_):
         self.pump = pump
-        r_return = r_chip_pa_s_m3 * r_return_frac
-        self.r = r_chip_pa_s_m3 + r_return if tap == "dp_in" else r_return
+        self.r = r_chip_pa_s_m3 if role == "chip" else 0.0
         self.offset, self.noise = offset_pa, noise_pa
         self.rng = random.Random(seed)
 
@@ -109,7 +106,7 @@ class SimDpSensor:
     def read(self) -> DpReading:
         q_m3_s = self.pump.flow() * 1e-9 / 60.0
         dp = self.r * q_m3_s + self.offset + self.rng.gauss(0, self.noise)
-        return DpReading(dp_pa=max(dp, 0.0), temp_c=23.0, counts=0, at_floor=dp <= 0)
+        return DpReading(dp_pa=dp, temp_c=23.0, counts=int(1638 + dp * 13107 / 10000), at_floor=dp <= 0)
 
     def close(self):
         pass

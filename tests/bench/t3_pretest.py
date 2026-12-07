@@ -1,14 +1,18 @@
 """T3 pretest: check the whole flow loop works before running T3. About 2 minutes.
 
-Loop: pump -> SLF3S-1300F -> AMS (dp_in) -> PDMS chip -> AMS (dp_out) -> pump
+Loop: pump -> SLF3S-1300F -> PDMS chip 1 -> pump
+  chip1 (AMS5915) across chip 1: port 1 = chip inlet, port 2 = chip outlet (role "chip")
+  chip2 (AMS5915) both ports open, placeholder for the second chip (role "open")
+Both dP sensors are read in every sample row, as in the final two-chip payload on one Pi.
 
 Sequence:
-  1. Open every device (pump, flow sensor, dp_in, dp_out)
+  1. Open every device (pump, flow sensor, every dP sensor in config)
   2. Pump off 20 s: sample rate, I2C errors, fluid temperature, flow zero, air-in-line,
-     dP zeros and noise, tap level (dp_in vs dp_out at rest)
+     dP zeros and noise, chip zero vs datasheet accuracy
   3. Pump at 60, 30, 20 % (descending): flow direction, flow vs gravimetric,
-     dp_in > dp_out, outlet clipping, flow and chip dP fall with duty, R_hyd consistent
+     chip dP > 0, chip sensor not clipped, flow and chip dP fall with duty, R_hyd consistent
   4. Pump off 10 s: flow stops
+  5. Every dP channel read in (almost) every row; open sensor unaffected by the pump
 Prints PASS / WARN / FAIL per check and GO / NO-GO. Saves a run folder with samples.csv
 and checks.csv.
 
@@ -23,9 +27,9 @@ import sys
 
 from analysis.t3_fit import load_gravimetric
 from microflow import REPO_ROOT, config
-from microflow.hardware import ALL, build_hardware, close_all, open_all
+from microflow.hardware import all_devices, build_hardware, close_all, dp_names, open_all
 from microflow.run import DATA_ROOT, Run
-from microflow.sensor_hub import DP_NAMES, SAMPLE_HEADER, RunningStats, SensorHub
+from microflow.sensor_hub import RunningStats, SensorHub, sample_header
 
 PASS, WARN, FAIL, INFO = "PASS", "WARN", "FAIL", "INFO"
 
@@ -64,18 +68,22 @@ def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None) -> tuple:
     lim = cfg["bench"]["limits"]
     sys_cfg = cfg["system"]
     ck = Checks()
-    print("\n== T3 pretest: pump -> SLF3S -> dp_in -> chip -> dp_out -> pump ==")
+    dp_cfg = sys_cfg["dp_sensors"]
+    primary = sys_cfg.get("primary_dp", next(iter(dp_cfg)))
+    print("\n== T3 pretest: pump -> SLF3S -> chip 1 -> pump; "
+          + ", ".join(f"{n} ({c.get('role', 'chip')})" for n, c in dp_cfg.items()) + " ==")
 
     # 1. Devices
-    clock, dev = hardware if hardware else build_hardware(cfg, sim, ALL)
+    clock, dev = hardware if hardware else build_hardware(cfg, sim)
+    expected = [n for n in all_devices(cfg) if n in dev]
     errors = open_all(dev, strict=False)
-    for name in ALL:
+    for name in expected:
         where = ""
         if name == "flow":
             where = f"bus {sys_cfg['i2c_bus']} 0x{sys_cfg['flow_sensor']['address']:02X}"
-        elif name in sys_cfg["dp_sensors"]:
-            c = sys_cfg["dp_sensors"][name]
-            where = f"bus {c['bus']} 0x{c['address']:02X}"
+        elif name in dp_cfg:
+            c = dp_cfg[name]
+            where = f"bus {c['bus']} 0x{c['address']:02X}, {c.get('role', 'chip')}"
         elif name == "pump":
             p = sys_cfg["pump"]
             where = f"PWMA {p['pwm_pin']} AIN1 {p['in1_pin']} AIN2 {p['in2_pin']} STBY {p['stby_pin']}"
@@ -94,11 +102,16 @@ def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None) -> tuple:
            f"{sys_cfg['flow_sensor']['model']} product {info.get('product_number', '?')} "
            f"serial {info.get('serial', '?')}")
 
+    names = dp_names(dev)
+    chips = [n for n in names if dp_cfg.get(n, {}).get("role", "chip") == "chip"]
+    opens = [n for n in names if dp_cfg.get(n, {}).get("role") == "open"]
+    primary = primary if primary in names else (chips or names or [None])[0]
     run = Run("T3pre", "check", sys_cfg["system"], clock,
-              meta={"sim": sim, "pretest": pt, "dp_sensors": sys_cfg["dp_sensors"],
+              meta={"sim": sim, "pretest": pt, "dp_sensors": dp_cfg, "primary_dp": primary,
                     "flow_sensor": {**sys_cfg["flow_sensor"], **info}, "pump": sys_cfg["pump"]},
               data_root=data_root)
-    hub = SensorHub(clock, dev, run.csv("samples.csv", SAMPLE_HEADER), sys_cfg["sampling"]["target_hz"])
+    hub = SensorHub(clock, dev, run.csv("samples.csv", sample_header(names)),
+                    sys_cfg["sampling"]["target_hz"], primary=primary)
     pump = dev["pump"]
     status = "ok"
     try:
@@ -108,7 +121,7 @@ def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None) -> tuple:
         zs = RunningStats()
         hub.run_for(pt["zero_s"], 0, "zero", zs)
         rate = zs.n / pt["zero_s"]
-        ck.add("P3", "sample rate (flow + 2 dP)", PASS if rate >= pt["min_sample_hz"] else WARN,
+        ck.add("P3", f"sample rate (flow + {len(names)} dP)", PASS if rate >= pt["min_sample_hz"] else WARN,
                f"{rate:.0f} Hz", f">= {pt['min_sample_hz']} Hz",
                "slow polling: check I2C at 400 kHz and CPU load")
         err_frac = zs.errors / zs.n if zs.n else 1
@@ -126,23 +139,30 @@ def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None) -> tuple:
         ck.add("P7", "air-in-line at rest", PASS if zs.air == 0 else FAIL, f"{zs.air} samples", "0",
                "re-prime until no bubbles and the flag stays clear")
         zeros = {}
-        for n in DP_NAMES:
+        valid = {n: [zs.valid_fraction(n)] for n in names}
+        read_ms = [zs.mean_sd("read_ms")[0]]
+        read_max = [zs.max.get("read_ms", math.nan)]
+        for n in names:
             m, sd = zs.mean_sd(n)
             zeros[n] = m
             ff = zs.floor_fraction(n)
             res = PASS if sd <= lim["dp_zero_sd_pa"] else WARN
             note = "noisy zero: check grounding and the tubing for vibration"
             if ff > pt["max_floor_fraction"]:
-                res, note = WARN, (f"{ff:.0%} of samples at the sensor's zero: the tap reads at or below "
-                                   "room pressure, so its SD is clipped (the -D part cannot read negative)")
+                res, note = WARN, (f"{ff:.0%} of samples at or below the sensor's zero: this sensor "
+                                   "reads below 0 at rest, so its SD is clipped (the -D part cannot "
+                                   "read negative); the zero is still subtracted")
             ck.add("P8", f"{n} zero and noise", res, f"{_fmt(m)} ± {_fmt(sd, 2)} Pa",
                    f"SD <= {lim['dp_zero_sd_pa']} Pa", note)
-        chip_zero = zeros["dp_in"] - zeros["dp_out"]
-        ck.add("P9", "tap level (dp_in - dp_out at rest)",
-               PASS if abs(chip_zero) <= pt["max_level_offset_pa"] else WARN,
-               f"{_fmt(chip_zero)} Pa", f"|x| <= {pt['max_level_offset_pa']} Pa",
-               "taps at different heights (~98 Pa per cm) or sensor offsets differ; it is "
-               "subtracted as the chip zero, but level the taps if you can")
+        for n in chips:
+            c = dp_cfg[n]
+            acc = (c["p_max_mbar"] - c["p_min_mbar"]) * 100 * pt["zero_accuracy_fso"]
+            ck.add("P9", f"{n} zero within datasheet accuracy",
+                   PASS if abs(zeros[n]) <= acc else WARN, f"{_fmt(zeros[n])} Pa", f"|zero| <= {acc:.0f} Pa",
+                   "larger than the datasheet total error (±1 %FSO): air columns of different height "
+                   "on port 1 and port 2 (keep both lines short and level, procedure C03b §7), or "
+                   "liquid in a port. It is subtracted as the chip zero.")
+        chip_zero = zeros.get(primary, math.nan)
 
         # 3. Pump sweep (descending)
         grav = load_gravimetric(REPO_ROOT / cfg["bench"]["t3"]["gravimetric_csv"],
@@ -155,14 +175,16 @@ def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None) -> tuple:
             st = RunningStats()
             hub.run_for(pt["log_s"], i, "log", st)
             q, qsd = st.mean_sd("flow")
-            din, _ = st.mean_sd("dp_in")
-            dout, _ = st.mean_sd("dp_out")
-            dchip, _ = st.mean_sd("dp_chip")
-            points.append({"duty": duty, "q": q - q0, "qsd": qsd, "dp_in": din, "dp_out": dout,
-                           "dp_chip": dchip - chip_zero, "air": st.air,
-                           "out_floor": st.floor_fraction("dp_out"), "errors": st.errors, "n": st.n})
-            print(f"   duty {duty:5.1f}%  Q {q - q0:7.1f} ± {qsd:4.1f} µL/min   dp_in {din:6.1f}  "
-                  f"dp_out {dout:6.1f}  chip ΔP {dchip - chip_zero:6.1f} Pa   air {st.air}")
+            dp = {n: st.mean_sd(n)[0] - zeros[n] for n in names}
+            for n in names:
+                valid[n].append(st.valid_fraction(n))
+            read_ms.append(st.mean_sd("read_ms")[0])
+            read_max.append(st.max.get("read_ms", math.nan))
+            points.append({"duty": duty, "q": q - q0, "qsd": qsd, "dp": dp,
+                           "dp_chip": dp.get(primary, math.nan), "air": st.air,
+                           "chip_floor": st.floor_fraction(primary), "errors": st.errors, "n": st.n})
+            print(f"   duty {duty:5.1f}%  Q {q - q0:7.1f} ± {qsd:4.1f} µL/min   "
+                  + "  ".join(f"{n} {dp[n]:6.1f}" for n in names) + f" Pa (zero-corrected)   air {st.air}")
         pump.stop()
 
         chk = next((p for p in points if p["duty"] == pt["check_duty_pct"]), points[0])
@@ -187,16 +209,18 @@ def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None) -> tuple:
         ck.add("P13", "I2C errors while pumping", PASS if run_err == 0 else WARN,
                f"{run_err} of {sum(p['n'] for p in points)}", "0",
                "errors only with the pump on point to motor noise on the I2C lines")
-        order_ok = all(p["dp_in"] > p["dp_out"] and p["dp_chip"] > 0 for p in points)
-        ck.add("P14", "pressure falls across the chip", PASS if order_ok else FAIL,
-               ", ".join(f"{p['duty']}%: {_fmt(p['dp_chip'])} Pa" for p in points), "chip ΔP > 0",
-               "dp_in and dp_out swapped (bus/config) or the loop is plumbed the other way")
-        worst_floor = max(p["out_floor"] for p in points)
-        ck.add("P15", "dp_out readable while pumping",
+        for n in chips:
+            ok = all(p["dp"][n] > 0 for p in points)
+            ck.add("P14", f"pressure falls across the chip ({n})", PASS if ok else FAIL,
+                   ", ".join(f"{p['duty']}%: {_fmt(p['dp'][n])} Pa" for p in points), "chip ΔP > 0",
+                   "port 1 must go to the chip INLET and port 2 to the chip OUTLET; swap the two lines "
+                   "(or the pump runs backwards: see P10)")
+        worst_floor = max(p["chip_floor"] for p in points)
+        ck.add("P15", f"{primary} readable while pumping",
                PASS if worst_floor <= pt["max_floor_fraction"] else WARN,
-               f"{worst_floor:.0%} clipped", f"<= {pt['max_floor_fraction']:.0%}",
-               "the outlet tap is below room pressure (pump suction); the -D part reads 0 there, "
-               "so chip ΔP is overestimated. Raise the outlet pressure or use a bidirectional sensor")
+               f"{worst_floor:.0%} at floor", f"<= {pt['max_floor_fraction']:.0%}",
+               "the sensor reads at or below its zero while pumping: ports swapped, or chip ΔP is "
+               "smaller than the negative zero offset; chip ΔP will be overestimated")
         qs = [p["q"] for p in points]
         dps = [p["dp_chip"] for p in points]
         mono_q = all(a > b for a, b in zip(qs, qs[1:]))
@@ -232,6 +256,26 @@ def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None) -> tuple:
                f"< {pt['stop_flow_ul_min']} µL/min within {pt['stop_s']} s",
                "flow continues with the pump off: siphon (loop not level) or a leak")
         ck.add("P20", "polling overruns", INFO, f"{hub.overruns}")
+
+        # 5. Simultaneous channels (the flight payload reads two chips on one Pi)
+        worst = {n: min(v) for n, v in valid.items()}
+        bad = [n for n, v in worst.items() if not v >= pt["min_valid_fraction"]]
+        ck.add("P21", "all dP channels read together", FAIL if bad else PASS,
+               ", ".join(f"{n} {v:.1%}" for n, v in worst.items()) + " of rows valid",
+               f">= {pt['min_valid_fraction']:.0%} per phase",
+               f"{', '.join(bad)} dropped samples: check that sensor's bus, wiring and pull-ups (C01)")
+        ck.add("P21b", "time to read one row (all sensors)", INFO,
+               f"mean {_fmt(sum(read_ms) / len(read_ms), 2)} ms, max {_fmt(max(read_max), 2)} ms",
+               note="channels in one row are at most this far apart in time")
+        for n in opens:
+            shifts = [p["dp"][n] for p in points]
+            w = max(shifts, key=abs)
+            ck.add("P22", f"{n} (ports open) unaffected by pump",
+                   PASS if abs(w) <= pt["max_open_shift_pa"] else WARN,
+                   ", ".join(f"{p['duty']}%: {_fmt(p['dp'][n])} Pa" for p in points),
+                   f"|shift| <= {pt['max_open_shift_pa']} Pa",
+                   "an open sensor should not see the pump: tubing still on a port, vibration from "
+                   "the pump, air drafts, or electrical noise from the motor on that bus")
     except KeyboardInterrupt:
         status = "aborted (Ctrl-C)"
         print("\nStopped by operator. Pump off.")
@@ -259,7 +303,8 @@ def main(argv=None, data_root=DATA_ROOT) -> bool:
     a = p.parse_args(argv)
     cfg = config.load(a.system)
     if not (a.yes or a.sim):
-        print("Before starting: loop primed (no bubbles), chip level, both taps at the same height.")
+        print("Before starting: loop primed (no bubbles), chip level; chip1 port 1 -> chip inlet, "
+              "port 2 -> chip outlet, short air lines; chip2 ports open.")
         input("Press ENTER to start (Ctrl-C to cancel)... ")
     ck, _ = run_pretest(cfg, a.sim, data_root)
     return ck.verdict() == "GO"

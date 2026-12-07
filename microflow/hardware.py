@@ -1,23 +1,31 @@
 """Build the clock + pump + sensors for a system, real or simulated.
 
-Device names: "pump", "flow", and one per entry in config dp_sensors ("dp_in", "dp_out").
+Device names: "pump", "flow", and one per entry in config dp_sensors (e.g. "chip1", "chip2").
 """
 from microflow.run import RealClock, SimClock
 
-ALL = ("pump", "flow", "dp_in", "dp_out")
+def all_devices(cfg: dict) -> tuple:
+    return ("pump", "flow", *cfg["system"]["dp_sensors"])
 
 
-def build_hardware(cfg: dict, sim: bool = False, need=ALL):
-    """Return (clock, devices) with devices constructed but NOT opened."""
+def dp_names(devices) -> list:
+    """dP channel names among devices, in config order."""
+    return [k for k in devices if k not in ("pump", "flow")]
+
+
+def build_hardware(cfg: dict, sim: bool = False, need=None):
+    """Return (clock, devices) with devices constructed but NOT opened. need=None: everything."""
     s = cfg["system"]
     dp_cfg = s["dp_sensors"]
+    need = all_devices(cfg) if need is None else need
     if sim:
         from microflow.drivers import sim as simdrv
         clock = SimClock()
         pump = simdrv.SimPump(clock, supply_v=s["pump"]["supply_v"])
         devices = {"pump": pump, "flow": simdrv.SimFlowSensor(pump)}
-        for i, name in enumerate(dp_cfg):
-            devices[name] = simdrv.SimDpSensor(pump, tap=name, seed=10 + i)
+        for i, (name, c) in enumerate(dp_cfg.items()):
+            devices[name] = simdrv.SimDpSensor(pump, role=c.get("role", "chip"), seed=10 + i,
+                                               offset_pa=(3.0, -33.0)[i % 2])
     else:
         clock = RealClock()
         devices = {}
@@ -52,7 +60,7 @@ def open_all(devices: dict, strict: bool = True) -> dict:
     return errors
 
 
-def open_hardware(cfg: dict, sim: bool = False, need=ALL):
+def open_hardware(cfg: dict, sim: bool = False, need=None):
     """Return (clock, devices); all devices opened, or an exception naming the one that failed."""
     clock, devices = build_hardware(cfg, sim, need)
     open_all(devices, strict=True)

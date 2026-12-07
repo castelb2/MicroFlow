@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Script | `python -m tests.components.c03b_ams_check` (`--zero`, `--sweep`, `--column CM`, `--only`, `--density`, `--depth-unc`) |
-| Sensors | 2 × AMS5915-0100-D (0–100 mbar, one-directional): `dp_in` bus 3, `dp_out` bus 1, address 0x28 |
+| Sensors | 2 × AMS5915-0100-D (0–100 mbar, one-directional): `chip1` bus 3 (was `dp_in`), `chip2` bus 1 (was `dp_out`), address 0x28 |
 | Purpose | Confirm each sensor answers, has a stable zero, and reads a known pressure correctly, before use in T3 (and after the 2026-12-06 saline exposure) |
 | Type | In-house functional check (single point), not a full calibration |
 | Owner | Bryan |
@@ -41,8 +41,8 @@ On the -D type, positive gauge pressure goes on **port 1** and **port 2 stays op
 1. Mark the tube 10 cm from one end. Push the other end firmly onto the sensor's IN port (dry tube, full of air). Keep the sensor **above** the container at all times.
 2. `python -m tests.components.c03b_ams_check --column 10`
 3. Zero: tube on, **not** dipped; second port open. Press ENTER (10 s average).
-4. When asked for `dp_in`: push the open end straight down until the saline level **inside** the tube is at the 10 cm mark. Hold still, press ENTER, hold for the 10 s measurement.
-5. Repeat for `dp_out` when asked.
+4. When asked for `chip1`: push the open end straight down until the saline level **inside** the tube is at the 10 cm mark. Hold still, press ENTER, hold for the 10 s measurement.
+5. Repeat for `chip2` when asked.
 6. Optional multi-point: see the sweep (3b).
 
 ## 3b. Depth sweep (preferred)
@@ -115,9 +115,12 @@ Note: both sensors had saline in the IN port on 2026-12-06. They were rinsed wit
 
 ## 7. Installing the sensors in the pump loop (rules from this check)
 
+Results above use the old names: `dp_in` = `chip1`, `dp_out` = `chip2` (renamed 2026-12-07, same sensors and buses).
+
 The sensor reads the pressure where the air column meets the saline, not at the chip tap.
 
-1. **Short, equal air lines.** As loop pressure p rises, the trapped air compresses and the air/saline interface moves toward the sensor. If that run is vertical, the extra liquid head reduces the reading by about ρ·g·L_air/p_atm ≈ **1 % of reading per 10 cm** of vertical air column (30 cm reads about 3 % low; 5 cm about 0.5 %). Use about 5 cm, the same for dp_in and dp_out.
+1. **Short, equal air lines.** As loop pressure p rises, the trapped air compresses and the air/saline interface moves toward the sensor. If that run is vertical, the extra liquid head reduces the reading by about ρ·g·L_air/p_atm ≈ **1 % of reading per 10 cm** of vertical air column (30 cm reads about 3 % low; 5 cm about 0.5 %). Use about 5 cm on each port, the same on port 1 and port 2.
+0. **Across the chip (T3 rev 3):** port 1 → chip inlet tap, port 2 → chip outlet tap. Both ports then see liquid behind an air column, so rules 1–4 apply to **both** lines. Keep the two interfaces at the same height: any height difference becomes a zero offset (≈ 99 Pa/cm), removed by the pump-off zero. The open sensor (`chip2`) needs no tubing.
 2. **Horizontal interface.** Route the section where the air meets the saline horizontally, so the interface moves sideways, not up.
 3. **Sensor above the tap, port 1 pointing down,** so any droplet drains away from the sensor.
 4. **Interface height:** each 1 cm between the interface and the chip tap adds about 99 Pa of offset. The pump-off zero removes it, so don't touch or re-route the lines between the zero and the run.

@@ -9,10 +9,19 @@ from pathlib import Path
 
 import numpy as np
 
-SUMMARY_HEADER = ["step", "segment", "duty_pct", "v_eff", "n", "flow_mean", "flow_sd",
-                  "dp_in_mean", "dp_in_sd", "dp_out_mean", "dp_out_sd", "dp_chip_mean", "dp_chip_sd",
-                  "fluid_temp_c", "ripple_hz", "ripple_a_fft", "ripple_a_minmax", "air_samples",
-                  "dp_in_floor", "dp_out_floor", "i2c_errors", "sample_hz"]
+BASE_HEADER = ["step", "segment", "duty_pct", "v_eff", "n", "flow_mean", "flow_sd",
+               "dp_chip_mean", "dp_chip_sd", "fluid_temp_c", "ripple_hz", "ripple_a_fft",
+               "ripple_a_minmax", "air_samples", "i2c_errors", "sample_hz", "read_ms_mean", "read_ms_max"]
+
+
+def dp_channels(columns) -> list:
+    """dP sensor names in a samples.csv header: every <name>_pa column except dp_chip_pa."""
+    return [c[:-3] for c in columns if c.endswith("_pa") and c != "dp_chip_pa"]
+
+
+def summary_header(names) -> list:
+    per = [f"{n}_{k}" for n in names for k in ("mean", "sd", "floor", "valid")]
+    return BASE_HEADER[:9] + per + BASE_HEADER[9:]
 
 
 def read_csv(path: Path) -> dict:
@@ -69,10 +78,12 @@ def summarize(run_folder) -> list:
     step = _num(s["step"]).astype(int)
     phase = np.array(s["phase"])
     flow = _num(s["flow_ul_min"])
-    dp = {k: _num(s[f"{k}_pa"]) for k in ("dp_in", "dp_out", "dp_chip")}
+    names = dp_channels(s.keys())
+    dp = {k: _num(s[f"{k}_pa"]) for k in (*names, "dp_chip")}
     ftemp = _num(s["flow_temp_c"])
     air = _num(s["air_in_line"])
-    floor = {k: _num(s[f"{k}_floor"]) for k in ("dp_in", "dp_out")}
+    floor = {k: _num(s[f"{k}_floor"]) for k in names}
+    read_ms = _num(s["read_ms"]) if "read_ms" in s else np.full(len(t), np.nan)
     err = np.array([bool(e) for e in s["i2c_error"]])
     rows = []
     for i, idx in enumerate(_num(st["step"]).astype(int)):
@@ -90,12 +101,15 @@ def summarize(run_folder) -> list:
                for stat, fn in (("mean", np.nanmean), ("sd", lambda x: np.nanstd(x, ddof=1)))},
             "fluid_temp_c": np.nanmean(ftemp[m]), "ripple_hz": f_hz, "ripple_a_fft": a_fft,
             "ripple_a_minmax": a_mm, "air_samples": int(np.nansum(air[m])),
-            "dp_in_floor": int(np.nansum(floor["dp_in"][m])),
-            "dp_out_floor": int(np.nansum(floor["dp_out"][m])), "i2c_errors": int(err[m].sum()),
+            **{f"{k}_floor": int(np.nansum(floor[k][m])) for k in names},
+            **{f"{k}_valid": float(np.mean(~np.isnan(dp[k][m]))) for k in names},
+            "i2c_errors": int(err[m].sum()),
             "sample_hz": (m.sum() - 1) / span if span > 0 else np.nan,
+            "read_ms_mean": float(np.nanmean(read_ms[m])) if np.isfinite(read_ms[m]).any() else np.nan,
+            "read_ms_max": float(np.nanmax(read_ms[m])) if np.isfinite(read_ms[m]).any() else np.nan,
         })
     with open(folder / "step_summary.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, SUMMARY_HEADER)
+        w = csv.DictWriter(f, summary_header(names))
         w.writeheader()
         for r in rows:
             w.writerow({k: (f"{v:.5g}" if isinstance(v, float) else v) for k, v in r.items()})

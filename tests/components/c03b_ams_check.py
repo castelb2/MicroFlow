@@ -10,7 +10,7 @@
         level inside the tube is 10 cm below the surface -> expect rho*g*h = 986 Pa.
         Keeps the sensor dry. Procedure and sources: docs/procedures/C03b_AMS_check.md
 
-Options: --only dp_in|dp_out, --seconds N, --density KG_M3, --sim.
+Options: --only <name> (chip1 or chip2, names from config dp_sensors), --seconds N, --density KG_M3, --sim.
 Results (same timestamp): data/ams_check_<ts>.csv      one row per point (averages, fits)
                           data/ams_check_<ts>_raw.csv  every sample read (counts, Pa, deg C, errors, events)
                           data/ams_check_<ts>_meta.json settings, constants, git commit, host, times
@@ -208,13 +208,15 @@ def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
     p.add_argument("--zero", action="store_true")
     p.add_argument("--column", type=float, default=None, metavar="CM")
     p.add_argument("--sweep", action="store_true", help="multi-depth sweep (type each h)")
-    p.add_argument("--only", choices=["dp_in", "dp_out"])
+    p.add_argument("--only", metavar="NAME", help="one sensor from config dp_sensors (chip1, chip2)")
     p.add_argument("--seconds", type=float, default=10)
     p.add_argument("--depth-unc", type=float, default=DEPTH_UNC_CM, help="depth uncertainty, cm")
     p.add_argument("--density", type=float, default=SALINE_RHO, help="column liquid density, kg/m3")
     p.add_argument("--sim", action="store_true")
     a = p.parse_args(argv)
     cfg = config.load(a.system)
+    if a.only and a.only not in cfg["system"]["dp_sensors"]:
+        p.error(f"--only must be one of {', '.join(cfg['system']['dp_sensors'])}")
     names = [a.only] if a.only else list(cfg["system"]["dp_sensors"])
     clock, devs = build_hardware(cfg, sim=a.sim, need=tuple(names))
     errors = open_all(devs, strict=False)
@@ -282,7 +284,8 @@ def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
             if len(devs) == 2:
                 g = [r["gain"] for r in rows if r["test"] == "column"]
                 if abs(g[1]) > 0.1:
-                    print(f"\nGain dp_in / dp_out = {g[0] / g[1]:.3f} (1.00 = matched)")
+                    n0, n1 = list(devs)
+                    print(f"\nGain {n0} / {n1} = {g[0] / g[1]:.3f} (1.00 = matched)")
     except KeyboardInterrupt:
         ok = False
         print("\nStopped by operator.")

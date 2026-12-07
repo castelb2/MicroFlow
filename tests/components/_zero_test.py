@@ -2,11 +2,12 @@
 from microflow import config
 from microflow.hardware import close_all, open_hardware
 from microflow.run import DATA_ROOT, Run
-from microflow.sensor_hub import SAMPLE_HEADER, RunningStats, SensorHub
+from microflow.hardware import dp_names
+from microflow.sensor_hub import RunningStats, SensorHub, sample_header
 
 
 def zero_test(test_id: str, keys, seconds: float, system: str, sim: bool, data_root=DATA_ROOT):
-    """keys: devices to log, e.g. ("flow",) or ("dp_in", "dp_out"). The pump is opened only to
+    """keys: devices to log, e.g. ("flow",) or ("chip1", "chip2"). The pump is opened only to
     hold it off. Returns (stats, status, run folder)."""
     cfg = config.load(system)
     clock, dev = open_hardware(cfg, sim=sim, need=("pump", *keys))
@@ -16,7 +17,9 @@ def zero_test(test_id: str, keys, seconds: float, system: str, sim: bool, data_r
                                     for k in keys},
             "info": {k: getattr(dev[k], "info", {}) for k in keys}}
     run = Run(test_id, "zero", sys_cfg["system"], clock, meta=meta, data_root=data_root)
-    hub = SensorHub(clock, dev, run.csv("samples.csv", SAMPLE_HEADER), sys_cfg["sampling"]["target_hz"])
+    names = dp_names(dev)
+    hub = SensorHub(clock, dev, run.csv("samples.csv", sample_header(names)), sys_cfg["sampling"]["target_hz"],
+                    primary=sys_cfg.get("primary_dp"))
     stats = RunningStats()
     status = "ok"
     print(f"{test_id}: pump off, loop full and still; logging {seconds:.0f} s ...")
@@ -32,8 +35,9 @@ def zero_test(test_id: str, keys, seconds: float, system: str, sim: bool, data_r
         m, sd = stats.mean_sd(k)
         extra = f", at sensor zero {stats.floor_fraction(k):.0%}" if k in stats.floor else ""
         print(f"  {k:7s} mean {m:9.3f}  SD {sd:7.3f}{extra}")
-    if "dp_in" in keys and "dp_out" in keys:
-        m, sd = stats.mean_sd("dp_chip")
-        print(f"  chip dP (dp_in - dp_out) at rest {m:.2f} Pa  (non-zero = taps at different heights or offsets)")
+    if names:
+        print(f"  rows with every dP sensor read: "
+              + ", ".join(f"{n} {stats.valid_fraction(n):.1%}" for n in names)
+              + f"; row read time {stats.mean_sd('read_ms')[0]:.2f} ms")
     print(f"  saved {run.folder}")
     return stats, status, run.folder

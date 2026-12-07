@@ -60,7 +60,9 @@ def analyse(folders, system="A", save=False, out_root=DATA_ROOT) -> dict:
         rows = summarize(folder)
         zeros = [r["flow_mean"] for r in rows if r["duty_pct"] == 0]
         dp_zeros = [r["dp_chip_mean"] for r in rows if r["duty_pct"] == 0]
-        runs.append({"name": folder.name, "meta": meta, "rows": rows,
+        names = [k[:-6] for k in rows[0] if k.endswith("_valid")] if rows else []
+        runs.append({"name": folder.name, "meta": meta, "rows": rows, "channels": _channels(rows, meta, names),
+                     "primary": meta.get("primary_dp", names[0] if names else "dp_chip"),
                      "flow_zero": float(np.mean(zeros)) if zeros else 0.0,
                      "dp_zero": float(dp_zeros[0]) if dp_zeros else float("nan"),
                      "dp_zero_drift": float(dp_zeros[-1] - dp_zeros[0]) if len(dp_zeros) > 1 else float("nan")})
@@ -76,8 +78,7 @@ def analyse(folders, system="A", save=False, out_root=DATA_ROOT) -> dict:
             points.append({"run": run["name"], "duty_pct": r["duty_pct"], "v_eff": r["v_eff"],
                            "flow": q, "flow_raw": r["flow_mean"], "flow_sd": r["flow_sd"],
                            "dp": r["dp_chip_mean"] - run["dp_zero"], "dp_sd": r["dp_chip_sd"],
-                           "dp_in": r["dp_in_mean"], "dp_out": r["dp_out_mean"],
-                           "dp_out_floor": r["dp_out_floor"],
+                           "dp_floor": r.get(f"{run['primary']}_floor", ""),
                            "temp": r["fluid_temp_c"], "ripple_hz": r["ripple_hz"],
                            "ripple_a": r["ripple_a_fft"], "ripple_a_minmax": r["ripple_a_minmax"],
                            "air": r["air_samples"], "stalled": q < stall})
@@ -176,6 +177,22 @@ def analyse(folders, system="A", save=False, out_root=DATA_ROOT) -> dict:
             "stall_duty": stall_duty, "sensor_vs_grav": sensor_vs_grav}
 
 
+def _channels(rows, meta, names) -> list:
+    """Per dP channel: role, worst valid fraction, zero (first pump-off step), max shift
+    from that zero while pumping (for open-port sensors this should stay near 0)."""
+    out = []
+    roles = {n: c.get("role", "chip") for n, c in meta.get("dp_sensors", {}).items()}
+    for n in names:
+        zero_rows = [r for r in rows if r["duty_pct"] == 0]
+        zero = zero_rows[0][f"{n}_mean"] if zero_rows else float("nan")
+        on = [r[f"{n}_mean"] - zero for r in rows if r["duty_pct"] > 0]
+        valid = [r.get(f"{n}_valid", float("nan")) for r in rows]
+        out.append({"name": n, "role": roles.get(n, "?"), "zero": zero,
+                    "max_shift": max(on, key=abs) if on else float("nan"),
+                    "valid_min": min(valid) if valid else float("nan")})
+    return out
+
+
 def _write_csv(path, rows):
     if not rows:
         path.write_text("")
@@ -191,7 +208,20 @@ def _report(runs, pooled, per_run, compare, svg, matrix, stall_duty, min_running
     L = ["# T3 results: pump duty sweep (0.9 % saline, room temperature)", "",
          f"Runs: {', '.join(r['name'] for r in runs)}  |  V_supply = {v_supply} V  |  "
          f"V_eff = duty/100 × V_supply", ""]
-    L += ["## Zeros (pump off; ΔP = chip ΔP = dp_in − dp_out)", "", "| Run | Flow zero (µL/min) | ΔP zero (Pa) | ΔP zero drift (Pa) |",
+    L += ["## Simultaneous dP channels (all read in every sample row)", "",
+          "| Run | Channel | Role | Worst valid share | Zero (Pa) | Max shift with pump (Pa) | Sample rate (Hz) | Row read (ms, mean / max) |",
+          "|---|---|---|---|---|---|---|---|"]
+    for r in runs:
+        hz = float(np.nanmean([x["sample_hz"] for x in r["rows"]])) if r["rows"] else float("nan")
+        rm = [x.get("read_ms_mean", float("nan")) for x in r["rows"]]
+        rx = [x.get("read_ms_max", float("nan")) for x in r["rows"]]
+        rm_s = f"{np.nanmean(rm):.2f} / {np.nanmax(rx):.2f}" if np.isfinite(rm).any() else "–"
+        for c in r["channels"]:
+            L.append(f"| {r['name']} | {c['name']} | {c['role']} | {c['valid_min']:.1%} | {c['zero']:.1f} | "
+                     f"{c['max_shift']:+.1f} | {hz:.0f} | {rm_s} |")
+    L += ["", "An open-port sensor should stay at its zero (shift within a few Pa); a chip sensor's shift "
+          "is its chip ΔP.", ""]
+    L += ["## Zeros (pump off; ΔP = chip ΔP from the sensor across the chip)", "", "| Run | Flow zero (µL/min) | ΔP zero (Pa) | ΔP zero drift (Pa) |",
           "|---|---|---|---|"]
     L += [f"| {r['name']} | {r['flow_zero']:.2f} | {r['dp_zero']:.2f} | {r['dp_zero_drift']:.2f} |" for r in runs]
     L += ["", "## Pump model: Q = a·V_eff + b (pooled over runs)", "",
@@ -221,8 +251,8 @@ def _report(runs, pooled, per_run, compare, svg, matrix, stall_duty, min_running
         L.append(f"| {m['target_ul_min']} | {m['duty_pct']} % | {m['flow']:.1f} | {m['flow_sd']:.2f} | "
                  f"{'yes' if m['within_5pct'] else 'no'} | {m['dp']:.1f} | {m['dp_sd']:.2f} | {m['temp']:.2f} | "
                  f"{m['ripple_hz']:.2f} | {m['ripple_a']:.3f} | {m['ripple_a_minmax']:.3f} | {m['air']} |")
-    L += ["", "Notes: the AMS5915-0100-D clips below zero, so a tap below room pressure reads 0 "
-          "(check dp_out_floor in step_summary.csv); ΔP zero SD can read low. "
+    L += ["", "Notes: the AMS5915-0100-D clips below zero; if a sensor's zero is negative its "
+          "<name>_floor count in step_summary.csv is high and its zero SD reads low. "
           "Ripple f is only valid if the sample rate is ≥ 10× f (see step_summary.csv sample_hz)."]
     return "\n".join(L)
 

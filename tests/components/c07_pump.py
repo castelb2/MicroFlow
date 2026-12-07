@@ -10,7 +10,8 @@ from microflow import config
 from microflow.drivers.sim import pump_curve
 from microflow.hardware import close_all, open_hardware
 from microflow.run import Run
-from microflow.sensor_hub import SAMPLE_HEADER, RunningStats, SensorHub
+from microflow.hardware import dp_names
+from microflow.sensor_hub import RunningStats, SensorHub, sample_header
 
 
 def main(argv=None) -> bool:
@@ -23,7 +24,8 @@ def main(argv=None) -> bool:
     cfg = config.load(a.system)
     clock, dev = open_hardware(cfg, sim=a.sim)
     run = Run("C07", "pump", cfg["system"]["system"], clock, meta={"duty": a.duty, "sim": a.sim})
-    hub = SensorHub(clock, dev, run.csv("samples.csv", SAMPLE_HEADER), cfg["system"]["sampling"]["target_hz"])
+    hub = SensorHub(clock, dev, run.csv("samples.csv", sample_header(dp_names(dev))),
+                    cfg["system"]["sampling"]["target_hz"], primary=cfg["system"].get("primary_dp"))
     stats = RunningStats()
     status = "ok"
     try:
