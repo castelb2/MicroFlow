@@ -71,6 +71,8 @@ def run(argv=None, ask=input, data_root=DATA_ROOT, ref_dir=None, ref_prefix="gra
     p.add_argument("--v-eff", type=float, nargs="+", default=DEFAULT_V_EFF, help="effective voltages (V)")
     p.add_argument("--density", type=float, default=None, help="g/mL (default: bench.yaml, saline 1.005)")
     p.add_argument("--tubing-id-mm", default="", help="pump-head tube ID, for the record")
+    p.add_argument("--uncertainty-mg", type=float, default=0.2,
+                   help="balance uncertainty (mg), for the record (Mettler Toledo: 0.2)")
     p.add_argument("--kick-v", type=float, default=None,
                    help="start each point with a short kick at this V_eff (pump may not start from rest)")
     p.add_argument("--kick-s", type=float, default=0.3, help="kick length (s), part of --seconds")
@@ -92,7 +94,7 @@ def run(argv=None, ask=input, data_root=DATA_ROOT, ref_dir=None, ref_prefix="gra
     stamp = datetime.now()
     run_ = Run("GRAV", run_name, sys_cfg["system"], clock, data_root=data_root,
                meta={"sim": a.sim, "v_supply": a.vsupply, "seconds": a.seconds, "density_g_ml": rho,
-                     "v_eff_points": points, "kick_v": a.kick_v,
+                     "v_eff_points": points, "balance_uncertainty_mg": a.uncertainty_mg, "kick_v": a.kick_v,
                      "kick_s": a.kick_s if a.kick_v else 0, "tubing_id_mm": a.tubing_id_mm,
                      "flow_sensor": {**sys_cfg["flow_sensor"], **getattr(dev["flow"], "info", {})},
                      "pump": sys_cfg["pump"], "method": "open outlet, beaker tared before each point, "
@@ -156,7 +158,7 @@ def run(argv=None, ask=input, data_root=DATA_ROOT, ref_dir=None, ref_prefix="gra
                        f"{err:.2f}", st.air, f"{temp:.2f}", st.errors, st.n, "ok"])
             ref_rows.append([f"{duty:g}%", f"{(ans - excess * rho) / 1000:.4f}",
                              f"{a.seconds:g}", f"{qg / 1000:.4f}", "",
-                             a.tubing_id_mm, "+/- 0.5", a.vsupply, v, f"{q:.1f}", f"{qsd:.1f}", st.air])
+                             a.tubing_id_mm, f"+/- {a.uncertainty_mg:g}", a.vsupply, v, f"{q:.1f}", f"{qsd:.1f}", st.air])
             i += 1
     except KeyboardInterrupt:
         status = "aborted (Ctrl-C)"
