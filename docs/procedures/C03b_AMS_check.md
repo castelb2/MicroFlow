@@ -91,3 +91,18 @@ The script also prints the zero-corrected error for information. Total error ove
 | | dp_out | | | 10 | 986 | | | | |
 
 Note: both sensors had saline in the IN port on 2026-12-06. They were rinsed with distilled water and dried before these checks. dp_out has a steady −33 Pa zero offset after drying; the analysis subtracts each sensor's zero.
+
+## 7. Installing the sensors in the pump loop (rules from this check)
+
+The sensor reads the pressure where the air column meets the saline, not at the chip tap.
+
+1. **Short, equal air lines.** As loop pressure p rises, the trapped air compresses and the air/saline interface moves toward the sensor. If that run is vertical, the extra liquid head reduces the reading by about ρ·g·L_air/p_atm ≈ **1 % of reading per 10 cm** of vertical air column (30 cm reads about 3 % low; 5 cm about 0.5 %). Use about 5 cm, the same for dp_in and dp_out.
+2. **Horizontal interface.** Route the section where the air meets the saline horizontally, so the interface moves sideways, not up.
+3. **Sensor above the tap, port 1 pointing down,** so any droplet drains away from the sensor.
+4. **Interface height:** each 1 cm between the interface and the chip tap adds about 99 Pa of offset. The pump-off zero removes it, so don't touch or re-route the lines between the zero and the run.
+5. **Response:** long, narrow air lines low-pass the pump pulsation. Keep them short if ripple matters.
+6. **Flight:** see risks R4 and R5 in `docs/ARCHITECTURE.md`. Replace with AMS 5915-0100-D-I so no air column is needed.
+
+## 8. Orientation check (optional, 5 min)
+
+The datasheet gives no orientation sensitivity. To measure it: with both ports open, run the live readout (`python -m tests.components.c03b_ams_check`) and hold each sensor ports-up, ports-down, and on each of its four edges for about 10 s each. Note the zero in each position. A shift of a few Pa is negligible for the bench. Larger shifts matter for flight (0–1.8 g) and should be logged in R5.
