@@ -81,6 +81,16 @@ The script also prints the zero-corrected error for information. Total error ove
 - **Option -I (inverted, p. 2 note 2, p. 7, p. 14):** AMS 5915-0100-D-**I** takes positive gauge pressure on port 2, the liquid-tolerant side. This is the datasheet's route for "enhanced media compatibility" and the candidate replacement part.
 - Recommended tubing (p. 7): silicone, inner diameter 2 mm, outer diameter 6 mm, on the 3.175 mm outer-diameter metal ports.
 
+## 5c. Data files (each run, same timestamp)
+
+| File | Content |
+|---|---|
+| `data/ams_check_<ts>.csv` | One row per point: averages, SD, sample count, I²C errors, expected pressure, errors; fit summary and sensor agreement |
+| `data/ams_check_<ts>_raw.csv` | **Every sample** as read: run time (s), UTC time, point number, test, depth, phase, sensor, raw 14-bit counts, Pa, °C, floor flag, I²C error text; operator events (start, undo, rejected entries, abort, end). Nothing is deleted: undone points stay, with an event row. |
+| `data/ams_check_<ts>_meta.json` | Arguments, sensor config, constants (ρ, g, accuracy and its source, δh), git commit, host, start/end time, result |
+
+The averages can be recomputed from the raw file: filter by `point` and `sensor`, then convert counts with datasheet eq. 1 (p. 11).
+
 ## 6. Results
 
 | Date | Sensor | Zero (Pa) | Zero SD (Pa) | h (cm) | Expected (Pa) | Measured, zero-corrected (Pa) | Error | Pass? | Data file |

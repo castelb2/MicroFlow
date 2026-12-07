@@ -76,7 +76,24 @@ def test_ams_sweep_fit(tmp_path):
     finally:
         c.build_hardware = real
     assert not ok                     # dp_out gain 1.3 -> 236 Pa error at 8 cm: FAIL
-    rows = list(__import__("csv").DictReader(open(next(tmp_path.glob("ams_check_*.csv")))))
+    summary = next(p for p in tmp_path.glob("ams_check_*.csv") if not p.name.endswith("_raw.csv"))
+    rows = list(__import__("csv").DictReader(open(summary)))
     fits = {r["sensor"]: r for r in rows if r["test"] == "sweep_fit"}
     assert abs(float(fits["dp_in"]["gain"]) - 1) < 1e-6 and fits["dp_in"]["pass"] == "True"
     assert abs(float(fits["dp_out"]["gain"]) - 1.3) < 1e-6 and fits["dp_out"]["pass"] == "False"
+
+
+def test_ams_check_writes_raw_and_meta(tmp_path):
+    import csv, json
+    from tests.components import c03b_ams_check
+    c03b_ams_check.main(["--sim", "--zero", "--seconds", "2"], ask=lambda _: "", data_root=tmp_path)
+    raw = next(tmp_path.glob("ams_check_*_raw.csv"))
+    rows = list(csv.DictReader(open(raw)))
+    samples = [r for r in rows if r["sensor"]]
+    assert len(samples) >= 2 * 90                      # ~50 Hz x 2 s x 2 sensors
+    assert {r["sensor"] for r in samples} == {"dp_in", "dp_out"}
+    assert [r["event"] for r in rows if r["event"]] == ["start", "end"]
+    meta = json.loads(next(tmp_path.glob("ams_check_*_meta.json")).read_text())
+    assert meta["result"] == "PASS" and meta["constants"]["accuracy_fso"] == 0.01
+    summary = [p for p in tmp_path.glob("ams_check_*.csv") if not p.name.endswith("_raw.csv")]
+    assert len(summary) == 1

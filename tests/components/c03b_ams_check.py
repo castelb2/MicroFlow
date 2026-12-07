@@ -10,17 +10,23 @@
         level inside the tube is 10 cm below the surface -> expect rho*g*h = 986 Pa.
         Keeps the sensor dry. Procedure and sources: docs/procedures/C03b_AMS_check.md
 
-Options: --only dp_in|dp_out, --seconds N, --density KG_M3, --sim.  Results: data/ams_check_*.csv
+Options: --only dp_in|dp_out, --seconds N, --density KG_M3, --sim.
+Results (same timestamp): data/ams_check_<ts>.csv      one row per point (averages, fits)
+                          data/ams_check_<ts>_raw.csv  every sample read (counts, Pa, deg C, errors, events)
+                          data/ams_check_<ts>_meta.json settings, constants, git commit, host, times
 """
 import argparse
 import csv
+import json
+import platform
 import math
+import os
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 
 from microflow import config
 from microflow.hardware import build_hardware, close_all, open_all
-from microflow.run import DATA_ROOT
+from microflow.run import DATA_ROOT, _git_commit
 
 SALINE_RHO = 1005.0            # 0.9 % NaCl, kg/m3 at ~20-23 C (CRC Handbook NaCl(aq) table)
 G = 9.81                       # m/s2
@@ -32,8 +38,42 @@ DEPTH_UNC_CM = 0.2             # how well h is set/read by hand (ruler, meniscus
 ZERO_SD_MAX_PA = 10            # engineering judgement: noisier than this at rest = suspect
 
 
-def average(clock, dev, seconds, hz=50):
+class RawLog:
+    """Every sample and operator event, unprocessed, flushed after each point."""
+    HEADER = ["t_s", "utc", "point", "test", "depth_cm", "phase", "sensor",
+              "counts", "dp_pa", "temp_c", "at_floor", "error", "event"]
+
+    def __init__(self, path, clock):
+        self.clock, self.f = clock, open(path, "w", newline="")
+        self.w = csv.writer(self.f)
+        self.w.writerow(self.HEADER)
+        self.point = 0
+
+    def _row(self, ctx, sensor="", r=None, error="", event=""):
+        self.w.writerow([f"{self.clock.now():.4f}", datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+                         self.point, ctx.get("test", ""), ctx.get("depth_cm", ""), ctx.get("phase", ""), sensor,
+                         r.counts if r else "", f"{r.dp_pa:.3f}" if r else "", f"{r.temp_c:.3f}" if r else "",
+                         int(r.at_floor) if r else "", error, event])
+
+    def sample(self, ctx, sensor, r=None, error=""):
+        self._row(ctx, sensor, r, error)
+
+    def event(self, text, ctx=None):
+        self._row(ctx or {}, event=text)
+        self.flush()
+
+    def flush(self):
+        self.f.flush()
+        os.fsync(self.f.fileno())
+
+    def close(self):
+        self.f.close()
+
+
+def average(clock, dev, seconds, hz=50, raw=None, ctx=None, name=""):
     vals, temps, floor, errs = [], [], 0, 0
+    if raw:
+        raw.point += 1
     t_end = clock.now() + seconds
     while clock.now() < t_end:
         try:
@@ -41,9 +81,15 @@ def average(clock, dev, seconds, hz=50):
             vals.append(r.dp_pa)
             temps.append(r.temp_c)
             floor += r.at_floor
-        except OSError:
+            if raw:
+                raw.sample(ctx or {}, name, r)
+        except OSError as e:
             errs += 1
+            if raw:
+                raw.sample(ctx or {}, name, error=str(e))
         clock.sleep(1 / hz)
+    if raw:
+        raw.flush()
     n = len(vals)
     m = sum(vals) / n if n else math.nan
     sd = math.sqrt(sum((v - m) ** 2 for v in vals) / (n - 1)) if n > 1 else math.nan
@@ -69,7 +115,7 @@ def live(clock, devs):
         print("\n(* = at sensor floor: pressure at or below zero)")
 
 
-def sweep(clock, devs, acc, a, ask, rows):
+def sweep(clock, devs, acc, a, ask, rows, raw=None):
     """Operator types each measured depth; both sensors logged at every point."""
     import numpy as np
     print("\nSWEEP: both IN ports on one air line (T). At each step set the depth, measure h =")
@@ -86,6 +132,8 @@ def sweep(clock, devs, acc, a, ask, rows):
             if pts:
                 last = pts[-1]["depth_cm"]
                 del pts[-len(devs):]              # one row per sensor per point
+                if raw:
+                    raw.event(f"undo: operator dropped point at h={last:g} cm (samples kept above)")
                 print(f"  dropped h = {last:g} cm")
             continue
         try:
@@ -96,13 +144,16 @@ def sweep(clock, devs, acc, a, ask, rows):
         if not 0 <= h <= 30:
             if ask(f"  h = {h:g} cm is outside 0-30 cm. Type it again to confirm: ").strip() != txt:
                 print("  ignored")
+                if raw:
+                    raw.event(f"rejected entry '{txt}' (outside 0-30 cm, not confirmed)")
                 continue
         phase = "up" if h >= h_max - 0.05 else "down"
         h_max = max(h_max, h)
         expect = a.density * G * h / 100
         line = f"  h {h:5.2f} cm  expected {expect:7.1f} Pa  {phase:4s}"
         for name, d in devs.items():
-            m = average(clock, d, a.seconds)
+            m = average(clock, d, a.seconds, raw=raw, name=name,
+                        ctx={"test": "sweep", "depth_cm": h, "phase": phase})
             pts.append({"sensor": name, "test": "sweep", "depth_cm": h, "phase": phase,
                         "density": a.density, "expected_pa": expect, **m,
                         "error_raw_pa": m["mean_pa"] - expect})
@@ -173,16 +224,29 @@ def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
     if not devs:
         return False
     rows, ok = [], not errors
+    stamp = datetime.now()
+    base = data_root / f"ams_check_{stamp:%Y%m%d_%H%M%S}"
+    raw = None
     dps = cfg["system"]["dp_sensors"]
     acc = {n: ACCURACY_FSO * (dps[n]["p_max_mbar"] - dps[n]["p_min_mbar"]) * 100 for n in devs}
     try:
         if not (a.zero or a.sweep) and a.column is None:
             live(clock, devs)
             return ok
+        data_root.mkdir(parents=True, exist_ok=True)
+        raw = RawLog(f"{base}_raw.csv", clock)
+        meta = {"test": "C03b AMS5915 check", "start_utc": datetime.now(timezone.utc).isoformat(),
+                "host": platform.node(), "git_commit": _git_commit(), "args": vars(a),
+                "sensors": {n: cfg["system"]["dp_sensors"][n] for n in devs}, "open_errors": errors,
+                "constants": {"g_m_s2": G, "density_kg_m3": a.density, "accuracy_fso": ACCURACY_FSO,
+                              "accuracy_source": "AMS 5915 datasheet Rev. 4.1, Table 4 (low ranges, 25 C)",
+                              "depth_unc_cm": a.depth_unc, "zero_sd_max_pa": ZERO_SD_MAX_PA,
+                              "sample_hz_target": 50, "seconds_per_point": a.seconds}}
+        raw.event("start")
         ask("Both ports of every sensor open to room air, tubes still. ENTER to zero... ")
         zero = {}
         for name, d in devs.items():
-            z = average(clock, d, a.seconds)
+            z = average(clock, d, a.seconds, raw=raw, name=name, ctx={"test": "zero", "depth_cm": 0})
             zero[name] = z["mean_pa"]
             good = (z["n"] > 0 and abs(z["mean_pa"]) <= acc[name] and z["sd_pa"] <= ZERO_SD_MAX_PA
                     and z["i2c_errors"] == 0)
@@ -193,13 +257,14 @@ def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
                 print("      zero offset is negative (below the 0 mbar count): fine if steady; the analysis subtracts it")
             rows.append({"sensor": name, "test": "zero", "depth_cm": 0, "expected_pa": 0, **z})
         if a.sweep:
-            ok &= sweep(clock, devs, acc, a, ask, rows)
+            ok &= sweep(clock, devs, acc, a, ask, rows, raw)
         elif a.column is not None:
             expect = a.density * G * a.column / 100
             for name, d in devs.items():
                 ask(f"\n{name}: air-filled tube on its IN (+) port, water level in the tube "
                     f"{a.column:g} cm below the saline surface. ENTER to measure... ")
-                m = average(clock, d, a.seconds)
+                m = average(clock, d, a.seconds, raw=raw, name=name,
+                            ctx={"test": "column", "depth_cm": a.column})
                 got = m["mean_pa"] - zero[name]
                 err_raw = m["mean_pa"] - expect          # datasheet accuracy is vs the ideal curve
                 limit = acc[name] + a.density * G * a.depth_unc / 100
@@ -218,16 +283,28 @@ def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
                 g = [r["gain"] for r in rows if r["test"] == "column"]
                 if abs(g[1]) > 0.1:
                     print(f"\nGain dp_in / dp_out = {g[0] / g[1]:.3f} (1.00 = matched)")
+    except KeyboardInterrupt:
+        ok = False
+        print("\nStopped by operator.")
+        if raw:
+            raw.event("aborted by operator (Ctrl-C)")
     finally:
         close_all(devs)
-    data_root.mkdir(parents=True, exist_ok=True)
-    out = data_root / f"ams_check_{datetime.now():%Y%m%d_%H%M%S}.csv"
-    keys = sorted({k for r in rows for k in r}, key=lambda k: list(rows[-1]).index(k) if k in rows[-1] else 99)
+        if raw:
+            raw.event("end")
+            raw.close()
+    if raw is None:
+        return ok
+    meta.update(end_utc=datetime.now(timezone.utc).isoformat(), result="PASS" if ok else "FAIL")
+    with open(f"{base}_meta.json", "w") as f:
+        json.dump(meta, f, indent=2, default=str)
+    out = f"{base}.csv"
+    keys = list(dict.fromkeys(k for r in rows for k in r))   # first-seen column order
     with open(out, "w", newline="") as f:
         w = csv.DictWriter(f, keys)
         w.writeheader()
         w.writerows(rows)
-    print(f"\nC03b {'PASS' if ok else 'FAIL'}   saved {out}")
+    print(f"\nC03b {'PASS' if ok else 'FAIL'}   saved {out}\n      raw samples {base}_raw.csv\n      settings    {base}_meta.json")
     return ok
 
 
