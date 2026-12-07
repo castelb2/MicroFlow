@@ -170,7 +170,8 @@ def _plot(path, pts, f, stalls, sums, vmax, title, low=()):
     if low:
         vl = [p["v_eff"] for p in low]
         ax.plot(vl, [p["q_grav"] for p in low], "o", ms=7, color="0.35", label="beaker, low range (not in fit)")
-        ax.plot(vl, [p["q_sensor"] for p in low], "+", ms=8, color="tab:blue", label="SLF3S, low range")
+        if any(np.isfinite(p["q_sensor"]) for p in low):
+            ax.plot(vl, [p["q_sensor"] for p in low], "+", ms=8, color="tab:blue", label="SLF3S, low range")
     cols = ("tab:red", "tab:orange", "tab:brown", "tab:pink", "tab:olive")
     for i, (name, st) in enumerate(stalls):
         col = cols[i % len(cols)]
