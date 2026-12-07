@@ -1,0 +1,57 @@
+# System A hardware. Every number used by the code lives here or in bench.yaml.
+system: A
+i2c_bus: 1
+
+flow_sensor:
+  model: SLF3S-1300F
+  address: 0x08
+  start_cmd: 0x3608          # continuous measurement, water calibration (saline uses water)
+  counts_per_ul_min: 0.5     # SLF3S-1300F scale factor 500 per mL/min. Verify against the datasheet.
+                             # (SLF3S-0600F would be 10 per uL/min.)
+  counts_per_deg_c: 200.0
+
+# Flow loop: pump -> SLF3S -> PDMS chip 1 -> pump.
+# Each AMS5915-0100-D sits ACROSS one chip: port 1 (+) = chip inlet, port 2 (-) = chip outlet,
+# so it reads chip dP directly (datasheet p. 7: differential, p1 >= p2).
+# The payload will carry two chips, one AMS each, on one Pi. For now only chip 1 is plumbed;
+# chip2's sensor has BOTH ports open (reads its zero) to prove both channels log together.
+# Both parts answer at 0x28, so they sit on separate buses:
+#   bus 1 = GPIO2/3 (pins 3/5);  bus 3 = GPIO4/5 (pins 7/29) via
+#   "dtoverlay=i2c-gpio,bus=3,i2c_gpio_sda=4,i2c_gpio_scl=5" (software I2C; needs pull-ups).
+primary_dp: chip1            # the chip T3 analyses (dp_chip_pa column)
+dp_sensors:
+  chip1:
+    model: AMS5915-0100-D
+    role: chip               # across chip 1 (port 1 inlet, port 2 outlet)
+    position: across chip 1 (port 1 = inlet, port 2 = outlet); zero +3 Pa (C03b 2026-12-06, was dp_in)
+    bus: 3                   # GPIO4/5 (pins 7/29)
+    address: 0x28
+    p_min_mbar: 0.0
+    p_max_mbar: 100.0
+    counts_min: 1638         # 10 % of 14-bit span = p_min
+    counts_max: 14745        # 90 % of 14-bit span = p_max
+  chip2:
+    model: AMS5915-0100-D
+    role: open               # both ports open until chip 2 is plumbed
+    position: chip 2 placeholder, both ports open; zero -33 Pa (C03b 2026-12-06, was dp_out)
+    bus: 1                   # GPIO2/3 (pins 3/5), shared with the flow sensor
+    address: 0x28
+    p_min_mbar: 0.0
+    p_max_mbar: 100.0
+    counts_min: 1638
+    counts_max: 14745
+
+pump:
+  driver: TB6612
+  pwm_pin: 18                # PWMA
+  in1_pin: 23                # AIN1
+  in2_pin: 24                # AIN2
+  stby_pin: 22               # STBY
+  pwm_hz: 100                # gpiozero default, as used for the gravimetric test
+  reverse: true              # 2026-12-07: C07 showed liquid against the SLF3S arrow with false
+  supply_v: 7.4              # TB6612 VM (pass the measured value with --vsupply)
+  max_v_eff: 3.0             # pump motor rated 3 V (9500 rpm, 3 rollers): duty x supply is capped here
+                             # by the driver, and T3/pretest skip steps above it. Raise only on purpose.
+
+sampling:
+  target_hz: 200             # combined polling rate: flow + both dP sensors

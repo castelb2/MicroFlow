@@ -1,0 +1,57 @@
+STEP 1 - PI SETUP (type in the terminal, Ctrl+Alt+T)
+====================================================
+
+1) Turn on I2C:
+     sudo raspi-config nonint do_i2c 0
+
+2) Edit the boot config:
+     sudo nano /boot/firmware/config.txt
+   (if that file is empty/new, exit and use /boot/config.txt instead)
+   Arrow down to the very bottom and add these two lines:
+     dtparam=i2c_arm_baudrate=400000
+     dtoverlay=i2c-gpio,bus=3,i2c_gpio_sda=4,i2c_gpio_scl=5
+   If any line says  dtoverlay=w1-gpio  put a # in front of it.
+   Save: Ctrl+O, Enter.  Exit: Ctrl+X.
+
+3) Reboot:
+     sudo reboot
+
+4) Check the buses exist:
+     ls /dev/i2c*
+   You need /dev/i2c-1 and /dev/i2c-3.
+   (If you see another number instead of 3, e.g. i2c-4, change BUS_IN = 3
+    in mf_hw.py to that number.)
+
+5) Optional, if i2cdetect is installed:
+     i2cdetect -y 1      -> expect 08 and 28
+     i2cdetect -y 3      -> expect 28
+
+6) Make a folder and type the code files:
+     mkdir ~/mf
+     cd ~/mf
+     nano -E -T 4 mf_hw.py      <- type step2_mf_hw.txt, Ctrl+O Enter, Ctrl+X
+     nano -E -T 4 check.py      <- type step3_check.txt
+     nano -E -T 4 sweep.py      <- type step4_sweep.txt
+   (-E -T 4 makes the Tab key insert 4 spaces. Use Tab for every indent
+    level; never mix in single spaces. Lines must start in the same column
+    as shown.)
+
+   After each file, check for typos:
+     python3 -m py_compile mf_hw.py
+   No output = OK. An error prints the line number to fix.
+
+7) Quick test, loop full, no bubbles:
+     python3 check.py
+   Expect GO.
+
+8) Rehearsal (about 2 min):
+     python3 sweep.py quick
+
+9) Real T3, 3 runs back to back (about 1 hour):
+     python3 sweep.py 3
+   Results go to ~/mf_data/ : *_steps.csv (one row per duty),
+   *_samples.csv (all raw data) and *_T3_fit.txt (the linear model).
+   Ctrl+C stops the pump at any time.
+
+Every new terminal:  cd ~/mf
+Copy ~/mf_data to a USB stick to bring the results back.

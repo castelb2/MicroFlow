@@ -237,7 +237,7 @@ Usage: `python -m tests.components.c02_flow --system A`.
 |----|--------|------|--------|------|-----|
 | C01 | `c01_bus_scan.py` | I²C + SPI | Every expected address/ID answers | All found | SW-01 |
 | C02 | `c02_flow.py` | SLF3S | ID; 60 s still fluid: offset, noise, air flag; achieved rate | Flag clear | SW-01, SW-03 |
-| C03 | `c03_dp.py` | AMS5915 | 120 s zero mean/SD; status bits | SD ≤ 1.7 Pa | SW-10 |
+| C03 | `c03_dp.py` | AMS5915 × 2 (`chip1`, `chip2`), read together | 120 s zero mean/SD; status bits; rows with both read | SD ≤ 1.7 Pa | SW-10 |
 | C04 | `c04_imu.py` | BNO055 | ID; 60 s rest: \|a\| ≈ 1 g; gyro bias | \|a\| = 1 ± 0.05 g | SW-01 |
 | C05 | `c05_adxl355.py` | ADXL355 | ID, ±2 g; 60 s rest per-axis mean/SD; achieved rate | SD ≤ 1 mg | SW-09 |
 | C06 | `c06_baro.py` | BMP388 | ID; 60 s plausible P, T | In room range | SW-01 |
@@ -373,3 +373,5 @@ that about 10 % come back, and if none do, the deletion wasn't deep enough.
 | R1 | The SLF3S-1300F is a high-range part, so 150–1700 µL/min sits at the bottom of its range, where its zero offset can be a large share of the reading | 4 × 4 | C02 measures the zero offset with flow stopped; T3 gravimetric gives a correction curve; check the datasheet's low-flow accuracy before T3 |
 | R2 | The pump stalls near 150 µL/min | 3 × 3 | C07 finds the stall duty; T4 measures repeatability |
 | R3 | Saline density/viscosity are approximate | 2 × 2 | Gravimetric runs give density from mass of a timed volume |
+| R4 | AMS5915-0100-D takes pressure on port 1, which is rated for dry gas only (datasheet spec notes 7–8). Both sensors were wetted with saline on 2026-12-06. The loop protects the sensors with an air column, which can move or break up under cabin pressure changes (about 20 % of column length per 800→1013 hPa) and in microgravity. | 4 × 4 | Bench: short, equal air lines, sensor above the tap, port 1 pointing down, horizontal air/saline interface (`docs/procedures/C03b_AMS_check.md` §7); C03b sweep after each wetting. Flight: replace with **AMS 5915-0100-D-I** (pressure on liquid-tolerant port 2), so no air column is needed. |
+| R5 | g-loading in flight (0–1.8 g) changes the head of any vertical liquid-filled run between a tap and its sensor: ρ·a·Δz ≈ 0–177 Pa per cm. It also shifts the sensor zero if the sensor is orientation sensitive (not given in the datasheet). | 3 × 4 | Keep tap-to-sensor liquid runs horizontal in the aircraft frame; log accelerometer with dP; C03b orientation zero test to measure sensor g-sensitivity. |
