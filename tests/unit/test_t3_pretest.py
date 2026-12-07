@@ -123,3 +123,10 @@ def test_ams_check_writes_raw_and_meta(tmp_path):
     assert meta["result"] == "PASS" and meta["constants"]["accuracy_fso"] == 0.01
     summary = [p for p in tmp_path.glob("ams_check_*.csv") if not p.name.endswith("_raw.csv")]
     assert len(summary) == 1
+
+
+def test_pretest_at_other_supply_voltage(tmp_path):
+    """At 7.8 V the pretest scales duty, so flow still matches gravimetric at the same V_eff."""
+    ck, _ = t3_pretest.run_pretest(config.load("A"), sim=True, data_root=tmp_path, v_supply=7.8)
+    assert ck.verdict() == "GO"
+    assert next(r for r in ck.rows if r["id"] == "P11")["result"] == "PASS"

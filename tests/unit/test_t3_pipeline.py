@@ -55,7 +55,7 @@ def test_fit_recovers_gravimetric_curve(sim_runs):
     assert fit["slope"] == pytest.approx(210, rel=0.10)
     assert fit["r2"] > 0.98
     assert res["stall_duty"] == 13.9
-    shared = [c for c in res["compare"] if c["q_gravimetric"] > 0 and c["duty_pct"] >= 15]
+    shared = [c for c in res["compare"] if c["q_gravimetric"] > 0 and c["duty_ref_pct"] >= 15]
     assert shared and all(abs(c["error_pct"]) < 5 for c in shared)
     assert (res["out"] / "report.md").exists()
     report = (res["out"] / "report.md").read_text()
@@ -78,3 +78,28 @@ def test_sweep_without_dp_sensors(tmp_path):
     folders = t3_sweep.main(["--sim", "--no-dp", "--repeats", "1"], data_root=tmp_path)
     res = t3_fit.analyse(folders, "A", save=False, out_root=tmp_path)
     assert "15-25" in res["pooled"] and res["pooled"]["15-25"]["r2"] > 0.99
+
+
+def test_other_supply_voltage_keeps_v_eff(tmp_path):
+    """At 7.8 V the duties scale down so every step keeps its 7.4 V-reference V_eff; the
+    gravimetric comparison and stall are matched on V_eff, so nothing shifts."""
+    t3 = config.load("A")["bench"]["t3"]
+    ref = t3_sweep.build_steps(t3)
+    hi = t3_sweep.build_steps(t3, v_supply=7.8)
+    assert all(abs(a.duty_pct * 7.4 - b.duty_pct * 7.8) < 1e-2 for a, b in zip(ref, hi))
+    low = t3_sweep.build_steps(t3, v_supply=4.8)
+    assert max(s.duty_pct for s in low) == 100.0                       # capped, not > 100 %
+    folders = t3_sweep.main(["--sim", "--vsupply", "7.8"], data_root=tmp_path)
+    res = t3_fit.analyse(folders, "A", save=False, out_root=tmp_path)
+    assert res["stall_duty"] == 13.9                                   # same V_eff as at 7.4 V
+    assert res["pooled"]["15-25"]["slope"] == pytest.approx(210, rel=0.10)
+    shared = [c for c in res["compare"] if c["q_gravimetric"] > 0 and c["duty_ref_pct"] >= 15]
+    assert len(shared) >= 5 and all(abs(c["error_pct"]) < 5 for c in shared)
+
+
+def test_flow_interpolated_between_steps():
+    pts = [{"run": "r", "v_eff": 1.0, "flow": 100.0, "stalled": False},
+           {"run": "r", "v_eff": 2.0, "flow": 300.0, "stalled": False}]
+    assert t3_fit._flow_at(pts, "r", 1.5) == pytest.approx(200.0)
+    assert t3_fit._flow_at(pts, "r", 2.0) == 300.0
+    assert t3_fit._flow_at(pts, "r", 2.5) is None                     # no extrapolation

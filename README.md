@@ -64,19 +64,27 @@ Run everything from the repo folder with the venv active (`source .venv/bin/acti
    ```bash
    python -m tests.components.c07_pump --duty 30
    ```
+**Pump supply voltage.** The pump is driven by its effective voltage, V_eff = duty × V_supply.
+The gravimetric reference was taken at 7.4 V (`reference_v_supply` in `config/bench.yaml`). Measure
+the supply at the TB6612 VM with the pump running and pass it as `--vsupply` to the pretest and
+the sweep: each step's duty is scaled so it keeps the same V_eff (e.g. 30 % at 7.4 V → 28.5 % at
+7.8 V), and the analysis compares flow with the gravimetric data at the same V_eff. Below about
+7.4 V the top steps are capped at 100 % and print a warning; a battery that sags during a run
+still shifts the flow, so use a bench supply or a charged pack and note VM at the start and end.
+
 2. **Pretest** (about 2 min): checks every device, zeros (chip1 vs datasheet ±1 %FSO), flow
    direction, flow vs gravimetric, chip ΔP > 0 (port 1 on the inlet), the flow stopping with the
    pump off, both dP channels valid in every row (P21) and chip2 unaffected by the pump (P22). Prints PASS/WARN/FAIL per check and GO/NO-GO:
    ```bash
-   python -m tests.bench.t3_pretest
+   python -m tests.bench.t3_pretest --vsupply 7.8      # your measured VM
    ```
 3. Rehearsal (about 3 min):
    ```bash
-   python -m tests.bench.t3_sweep --quick
+   python -m tests.bench.t3_sweep --quick --vsupply 7.8
    ```
 4. The test: 3 runs back to back, about 20 min each:
    ```bash
-   python -m tests.bench.t3_sweep --repeats 3 --operator "name"
+   python -m tests.bench.t3_sweep --repeats 3 --vsupply 7.8 --operator "name"
    ```
    Ctrl-C stops the pump safely. To restart a crashed run at step N: `--resume-at N`.
 5. Results (model, flow sensor vs gravimetric, workbook rows):

@@ -9,7 +9,8 @@ import random
 from microflow.drivers.dp_ams5915 import DpReading
 from microflow.drivers.flow_slf3s import FlowReading
 
-# Gravimetric means (duty %, uL/min), from reference/gravimetric_pump_2026.csv
+# Gravimetric means (duty %, uL/min), from reference/gravimetric_pump_2026.csv, at GRAVIMETRIC_V
+GRAVIMETRIC_V = 7.4
 GRAVIMETRIC_CURVE = [
     (13.9, 0.0), (14.0, 150.8), (14.1, 161.0), (14.7, 161.6), (14.75, 169.8),
     (15.0, 165.3), (20.0, 242.3), (30.0, 399.7), (40.0, 566.1), (60.0, 904.7),
@@ -54,7 +55,7 @@ class SimPump:
         now = self.clock.now()
         dt = now - self._t
         self._t = now
-        target = pump_curve(self.duty_pct)
+        target = pump_curve(self.duty_pct * self.supply_v / GRAVIMETRIC_V)   # same V_eff, same flow
         self._q += (target - self._q) * (1 - math.exp(-dt / self.tau)) if dt > 0 else 0
         return self._q
 

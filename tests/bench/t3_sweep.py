@@ -9,6 +9,8 @@ Run tests.bench.t3_pretest first.
 Each run, descending (pump never restarts from rest near stall):
   pump off (zero) -> 100, 80, 60, 40, 30 % -> 25.0 ... 15.0 % in 0.5 % steps
   -> 14.75 ... 13.9 % (near stall) -> pump off (zero drift)
+Steps are effective voltages: the duties above are at reference_v_supply (7.4 V, the gravimetric
+test). With --vsupply V the duty becomes ref_duty x 7.4 / V, so V_eff (and flow) stay the same.
 At each point: settle (logged, phase=settle) then log (phase=log, used for statistics).
 
 Usage (on the Pi, from the repo root):
@@ -43,12 +45,19 @@ def step_header(names) -> list:
 class Step:
     index: int
     segment: str      # zero_start | coarse | fine | near_stall | zero_end
-    duty_pct: float
+    duty_pct: float   # duty actually set at this supply voltage
     settle_s: float
     log_s: float
+    v_eff: float = 0.0       # target effective voltage = ref_duty/100 x reference_v_supply
+    ref_duty_pct: float = 0.0
 
 
-def build_steps(t3: dict, quick: bool = False) -> list:
+def duty_for(ref_duty_pct: float, v_ref: float, v_supply: float) -> float:
+    """Duty giving the same V_eff as ref_duty_pct did at v_ref; capped at 100 %."""
+    return min(100.0, ref_duty_pct * v_ref / v_supply)
+
+
+def build_steps(t3: dict, quick: bool = False, v_supply: float = None) -> list:
     timing = dict(t3["quick"]) if quick else {k: t3[k] for k in ("settle_s", "log_s", "zero_s")}
     settle, log, zero = timing["settle_s"], timing["log_s"], timing["zero_s"]
     f = t3["fine"]
@@ -59,7 +68,10 @@ def build_steps(t3: dict, quick: bool = False) -> list:
     plan += [("fine", d, settle, log) for d in fine]
     plan += [("near_stall", d, settle, log) for d in t3["near_stall_pct"]]
     plan += [("zero_end", 0.0, 0.0, zero)]
-    return [Step(i, seg, d, s, l) for i, (seg, d, s, l) in enumerate(plan)]
+    v_ref = t3["reference_v_supply"]
+    v_supply = v_ref if v_supply is None else v_supply
+    return [Step(i, seg, round(duty_for(d, v_ref, v_supply), 4), s, l, d / 100 * v_ref, d)
+            for i, (seg, d, s, l) in enumerate(plan)]
 
 
 def run_once(cfg, steps, args, repeat_no, resume_at=0, data_root=DATA_ROOT) -> str:
@@ -67,11 +79,14 @@ def run_once(cfg, steps, args, repeat_no, resume_at=0, data_root=DATA_ROOT) -> s
     v_supply = args.vsupply if args.vsupply is not None else sys_cfg["pump"]["supply_v"]
     need = ("pump", "flow") if args.no_dp else None
     clock, dev = open_hardware(cfg, sim=args.sim, need=need)
+    if args.sim:
+        dev["pump"].supply_v = v_supply                # simulated pump responds to V_eff
     names = dp_names(dev)
     roles = {n: sys_cfg["dp_sensors"][n].get("role", "chip") for n in names}
     meta = {"fluid": "0.9% saline", "operator": args.operator, "notes": args.notes,
             "sim": args.sim, "quick": args.quick, "repeat": repeat_no, "resume_at": resume_at,
-            "v_supply": v_supply, "pwm_hz": sys_cfg["pump"]["pwm_hz"],
+            "v_supply": v_supply, "reference_v_supply": cfg["bench"]["t3"]["reference_v_supply"],
+            "pwm_hz": sys_cfg["pump"]["pwm_hz"],
             "flow_sensor": {**sys_cfg["flow_sensor"], **getattr(dev["flow"], "info", {})},
             "dp_sensors": {n: sys_cfg["dp_sensors"][n] for n in names}, "primary_dp": sys_cfg.get("primary_dp"),
             "no_dp": args.no_dp, "pump": sys_cfg["pump"],
@@ -98,7 +113,7 @@ def run_once(cfg, steps, args, repeat_no, resume_at=0, data_root=DATA_ROOT) -> s
             t_end = clock.now()
             fm, fsd = stats.mean_sd("flow")
             dm, dsd = stats.mean_sd("dp_chip")
-            row = [st.index, st.segment, f"{st.duty_pct:.2f}", f"{st.duty_pct / 100 * v_supply:.4f}",
+            row = [st.index, st.segment, f"{st.duty_pct:.4f}", f"{st.duty_pct / 100 * v_supply:.4f}",
                    f"{t_start:.3f}", f"{t_log:.3f}", f"{t_end:.3f}", stats.n, f"{fm:.3f}", f"{fsd:.3f}",
                    f"{dm:.3f}", f"{dsd:.3f}"]
             warn, chans = [], []
@@ -122,7 +137,8 @@ def run_once(cfg, steps, args, repeat_no, resume_at=0, data_root=DATA_ROOT) -> s
                 warn.append(f"AIR-IN-LINE x{stats.air}")
             if st.duty_pct > 0 and not math.isnan(fm) and fm < cfg["bench"]["t3"]["stall_threshold_ul_min"]:
                 warn.append("STALLED")
-            print(f"[{st.index:3d}/{len(steps) - 1}] {st.segment:10s} duty {st.duty_pct:6.2f}%  "
+            print(f"[{st.index:3d}/{len(steps) - 1}] {st.segment:10s} duty {st.duty_pct:6.2f}% "
+                  f"V_eff {st.duty_pct / 100 * v_supply:5.3f} V  "
                   f"Q {fm:8.1f} ± {fsd:5.1f} uL/min  " + "  ".join(chans) + f" Pa  n={stats.n}"
                   + ("  " + " ".join(warn) if warn else ""))
             if stats.air:
@@ -159,7 +175,15 @@ def main(argv=None, data_root=DATA_ROOT) -> list:
     args = p.parse_args(argv)
 
     cfg = config.load(args.system)
-    steps = build_steps(cfg["bench"]["t3"], args.quick)
+    t3 = cfg["bench"]["t3"]
+    v_supply = args.vsupply if args.vsupply is not None else cfg["system"]["pump"]["supply_v"]
+    steps = build_steps(t3, args.quick, v_supply)
+    capped = [s for s in steps if s.duty_pct >= 100 and s.ref_duty_pct * t3["reference_v_supply"] > 100 * v_supply]
+    print(f"V_supply {v_supply} V (reference {t3['reference_v_supply']} V): duties scaled by "
+          f"{t3['reference_v_supply'] / v_supply:.3f} to keep V_eff")
+    if capped:
+        print(f"WARNING: supply too low for {len(capped)} step(s): capped at 100 % "
+              f"(V_eff {v_supply} V instead of up to {max(s.v_eff for s in capped):.2f} V)")
     total = sum(s.settle_s + s.log_s for s in steps)
     print(f"T3 sweep: {len(steps)} steps, {total / 60:.1f} min per run, {args.repeats} run(s) "
           f"= {total * args.repeats / 60:.0f} min")

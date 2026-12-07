@@ -9,7 +9,7 @@ Sequence:
   1. Open every device (pump, flow sensor, every dP sensor in config)
   2. Pump off 20 s: sample rate, I2C errors, fluid temperature, flow zero, air-in-line,
      dP zeros and noise, chip zero vs datasheet accuracy
-  3. Pump at 60, 30, 20 % (descending): flow direction, flow vs gravimetric,
+  3. Pump at the V_eff of 60, 30, 20 % at 7.4 V (descending; duty scaled for --vsupply): flow direction, flow vs gravimetric,
      chip dP > 0, chip sensor not clipped, flow and chip dP fall with duty, R_hyd consistent
   4. Pump off 10 s: flow stops
   5. Every dP channel read in (almost) every row; open sensor unaffected by the pump
@@ -17,7 +17,7 @@ Prints PASS / WARN / FAIL per check and GO / NO-GO. Saves a run folder with samp
 and checks.csv.
 
 Usage (on the Pi, loop primed and level):
-  python -m tests.bench.t3_pretest --system A
+  python -m tests.bench.t3_pretest --system A [--vsupply 7.8]   # measured pump supply (VM)
   python -m tests.bench.t3_pretest --sim          # laptop, simulated hardware
 """
 import argparse
@@ -30,6 +30,7 @@ from microflow import REPO_ROOT, config
 from microflow.hardware import all_devices, build_hardware, close_all, dp_names, open_all
 from microflow.run import DATA_ROOT, Run
 from microflow.sensor_hub import RunningStats, SensorHub, sample_header
+from tests.bench.t3_sweep import duty_for
 
 PASS, WARN, FAIL, INFO = "PASS", "WARN", "FAIL", "INFO"
 
@@ -63,8 +64,10 @@ def _fmt(x, nd=1):
     return "nan" if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x:.{nd}f}"
 
 
-def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None) -> tuple:
+def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None, v_supply=None) -> tuple:
     pt = cfg["bench"]["t3_pretest"]
+    v_ref = cfg["bench"]["t3"]["reference_v_supply"]
+    v_supply = cfg["system"]["pump"]["supply_v"] if v_supply is None else v_supply
     lim = cfg["bench"]["limits"]
     sys_cfg = cfg["system"]
     ck = Checks()
@@ -102,12 +105,14 @@ def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None) -> tuple:
            f"{sys_cfg['flow_sensor']['model']} product {info.get('product_number', '?')} "
            f"serial {info.get('serial', '?')}")
 
+    if sim:
+        dev["pump"].supply_v = v_supply
     names = dp_names(dev)
     chips = [n for n in names if dp_cfg.get(n, {}).get("role", "chip") == "chip"]
     opens = [n for n in names if dp_cfg.get(n, {}).get("role") == "open"]
     primary = primary if primary in names else (chips or names or [None])[0]
     run = Run("T3pre", "check", sys_cfg["system"], clock,
-              meta={"sim": sim, "pretest": pt, "dp_sensors": dp_cfg, "primary_dp": primary,
+              meta={"sim": sim, "pretest": pt, "v_supply": v_supply, "reference_v_supply": v_ref, "dp_sensors": dp_cfg, "primary_dp": primary,
                     "flow_sensor": {**sys_cfg["flow_sensor"], **info}, "pump": sys_cfg["pump"]},
               data_root=data_root)
     hub = SensorHub(clock, dev, run.csv("samples.csv", sample_header(names)),
@@ -168,9 +173,12 @@ def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None) -> tuple:
         grav = load_gravimetric(REPO_ROOT / cfg["bench"]["t3"]["gravimetric_csv"],
                                 cfg["bench"]["t3"]["gravimetric_density_g_ml"])
         points = []
+        print(f"\n-- pump sweep at V_supply {v_supply} V (duties scaled x{v_ref / v_supply:.3f} "
+              f"to match the {v_ref} V gravimetric V_eff) --")
         for i, duty in enumerate(pt["sweep_pct"], start=1):
-            pump.set_duty(duty)
-            run.event(f"pretest duty {duty}")
+            set_pct = duty_for(duty, v_ref, v_supply)
+            pump.set_duty(set_pct)
+            run.event(f"pretest ref duty {duty} -> duty {set_pct:.2f} at {v_supply} V")
             hub.run_for(pt["settle_s"], i, "settle")
             st = RunningStats()
             hub.run_for(pt["log_s"], i, "log", st)
@@ -183,12 +191,13 @@ def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None) -> tuple:
             points.append({"duty": duty, "q": q - q0, "qsd": qsd, "dp": dp,
                            "dp_chip": dp.get(primary, math.nan), "air": st.air,
                            "chip_floor": st.floor_fraction(primary), "errors": st.errors, "n": st.n})
-            print(f"   duty {duty:5.1f}%  Q {q - q0:7.1f} ± {qsd:4.1f} µL/min   "
+            print(f"   duty {set_pct:5.1f}% (V_eff {set_pct / 100 * v_supply:.2f} V)  Q {q - q0:7.1f} ± {qsd:4.1f} µL/min   "
                   + "  ".join(f"{n} {dp[n]:6.1f}" for n in names) + f" Pa (zero-corrected)   air {st.air}")
         pump.stop()
 
         chk = next((p for p in points if p["duty"] == pt["check_duty_pct"]), points[0])
-        ck.add("P10", f"flow direction at {chk['duty']} %", PASS if chk["q"] > 0 else FAIL,
+        vchk = f"V_eff {chk['duty'] / 100 * v_ref:.2f} V"
+        ck.add("P10", f"flow direction at {vchk}", PASS if chk["q"] > 0 else FAIL,
                f"{_fmt(chk['q'])} µL/min", "> 0",
                "negative: set pump.reverse: true in config/system_A.yaml, or the sensor is mounted backwards")
         g = grav.get(round(float(chk["duty"]), 3))
@@ -198,7 +207,7 @@ def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None) -> tuple:
             note = "check the flow sensor scale factor (counts_per_ul_min), tubing and pump supply voltage"
             if 1.8 < ratio < 2.2 or 0.45 < ratio < 0.55:
                 note = "off by ~2x: the scale factor is likely wrong for this sensor model"
-            ck.add("P11", f"flow vs gravimetric at {chk['duty']} %",
+            ck.add("P11", f"flow vs gravimetric at {vchk}",
                    PASS if abs(ratio - 1) <= pt["expected_flow_tol"] else WARN,
                    f"{_fmt(chk['q'])} vs {_fmt(qg)} µL/min ({(ratio - 1) * 100:+.1f} %)",
                    f"±{pt['expected_flow_tol']:.0%}", note)
@@ -212,7 +221,7 @@ def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None) -> tuple:
         for n in chips:
             ok = all(p["dp"][n] > 0 for p in points)
             ck.add("P14", f"pressure falls across the chip ({n})", PASS if ok else FAIL,
-                   ", ".join(f"{p['duty']}%: {_fmt(p['dp'][n])} Pa" for p in points), "chip ΔP > 0",
+                   ", ".join(f"{p['duty'] / 100 * v_ref:.2f} V: {_fmt(p['dp'][n])} Pa" for p in points), "chip ΔP > 0",
                    "port 1 must go to the chip INLET and port 2 to the chip OUTLET; swap the two lines "
                    "(or the pump runs backwards: see P10)")
         worst_floor = max(p["chip_floor"] for p in points)
@@ -272,7 +281,7 @@ def run_pretest(cfg, sim=False, data_root=DATA_ROOT, hardware=None) -> tuple:
             w = max(shifts, key=abs)
             ck.add("P22", f"{n} (ports open) unaffected by pump",
                    PASS if abs(w) <= pt["max_open_shift_pa"] else WARN,
-                   ", ".join(f"{p['duty']}%: {_fmt(p['dp'][n])} Pa" for p in points),
+                   ", ".join(f"{p['duty'] / 100 * v_ref:.2f} V: {_fmt(p['dp'][n])} Pa" for p in points),
                    f"|shift| <= {pt['max_open_shift_pa']} Pa",
                    "an open sensor should not see the pump: tubing still on a port, vibration from "
                    "the pump, air drafts, or electrical noise from the motor on that bus")
@@ -300,13 +309,14 @@ def main(argv=None, data_root=DATA_ROOT) -> bool:
     p.add_argument("--system", default="A")
     p.add_argument("--sim", action="store_true", help="simulated hardware")
     p.add_argument("--yes", action="store_true", help="skip the start prompt")
+    p.add_argument("--vsupply", type=float, default=None, help="measured pump supply (VM), V")
     a = p.parse_args(argv)
     cfg = config.load(a.system)
     if not (a.yes or a.sim):
         print("Before starting: loop primed (no bubbles), chip level; chip1 port 1 -> chip inlet, "
               "port 2 -> chip outlet, short air lines; chip2 ports open.")
         input("Press ENTER to start (Ctrl-C to cancel)... ")
-    ck, _ = run_pretest(cfg, a.sim, data_root)
+    ck, _ = run_pretest(cfg, a.sim, data_root, v_supply=a.vsupply)
     return ck.verdict() == "GO"
 
 
