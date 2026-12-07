@@ -5,6 +5,12 @@ Source material for the AIAA SciTech paper. Bench campaign of 2026-12-07 (all ti
 be traced to a run folder (see §9). Items marked **[CONFIRM]** need checking against your own notes
 before they go into the paper.
 
+Companion files in this folder:
+- `MicroFlow_project_history.md`: how the design and the tests got here, the decisions made, and
+  why;
+- `MicroFlow_github_and_glossary.md`: how to find, update and push code and data on GitHub, and
+  what every term, file and column means.
+
 ---
 
 ## 1. Summary (abstract material)
@@ -37,7 +43,7 @@ be done (§6, §8).
 
 | Item | Part / setting |
 |---|---|
-| Controller | Raspberry Pi 4 (host PARABOLICPI), Python 3; data logger, test scripts and analysis in one repository |
+| Controller | Raspberry Pi (host PARABOLICPI; design decision D1 is a Pi 4 Model B, but the lab unit reported platform bcm2835, which Raspberry Pi OS also prints on a Pi 4 **[CONFIRM model]**), Python 3; data logger, test scripts and analysis in one repository |
 | Pump | Peristaltic, 3 rollers, 1.5 mm tube, DC motor rated 3 V / 9500 rpm (unlabelled; no model number) |
 | Pump driver | TB6612, PWM 100 Hz on GPIO18, AIN1/AIN2 GPIO23/24, STBY GPIO22; supply VM 7.8 V measured (battery) |
 | Software limit | V_eff capped at 3.0 V (pump rating). Direction flag `reverse: true` (see §6) |
@@ -160,6 +166,25 @@ while pumping.
 - **Effect on the SD:** the "-D" part is specified from 0 to 100 mbar. When a sensor's zero sits
   slightly negative, part of its samples fall at or below its nominal zero, which lowers the computed
   SD.
+
+### 5.1b AMS5915 hydrostatic column sweep (C03b, 2026-12-06, before T3)
+After both sensors were accidentally wetted with saline on port 1, they were rinsed with distilled
+water, dried, and checked against a saline column. The dip tube was lowered 0 → 9 cm and raised
+10 → 0 cm in 1 cm steps, with both sensors on one T (21 points per sensor).
+
+| Sensor (old name) | Gain | Offset | R² | RMS residual | Worst raw error | Limit | Result |
+|---|---|---|---|---|---|---|---|
+| chip1 (dp_in) | 0.994 | +44 Pa | 0.990 | 30 Pa | 104 Pa | ±120 Pa | PASS |
+| chip2 (dp_out) | 0.997 | +7 Pa | 0.990 | 30 Pa | 70 Pa | ±120 Pa | PASS |
+| difference | 0.997 | +35.9 ± 4.0 Pa | – | – | – | – | sensors agree |
+
+- **Gains** are within 0.6 % of 1.
+- **Residuals** are common to both sensors, so they come from setting the depth by hand, not from the
+  sensors.
+- **The common +41 Pa offset** fits meniscus pressure in the 2.5 mm dip tube plus reading the depth at
+  the meniscus.
+- **Conclusion:** both sensors survived the saline exposure. Procedure and sources:
+  `docs/procedures/C03b_AMS_check.md`.
 
 ### 5.2 Effective voltage and supply
 Battery supplies measured during development ranged from 7.8 V (charged) down to 4.8 V (depleted). At
@@ -368,6 +393,26 @@ Saline viscosity drops about 2–2.5 % per °C, so a 2 °C drift changes R_hyd b
 
 ---
 
+## 6b. Requirement status (from `docs/ARCHITECTURE.md` §1)
+
+| ID | Requirement | Status after this campaign |
+|---|---|---|
+| SW-13 | Flow measured with the SLF3S against gravimetric at room temperature, 150–1700 µL/min, error ≤ 5 % per setpoint | **Partly verified.** 408–1546 µL/min: −2.7 % … +1.9 %. Below 400 µL/min there is beaker data (95–342 µL/min) but no valid sensor comparison (air in the low-range run). 1700 µL/min needs 3.19 V, above the 3 V pump rating, so the top target became 1500 µL/min |
+| SW-03 | Pump to a flow setpoint within ±5 % | **Open-loop only.** T3 steps nearest each target were within 5 % at 4 of 5 targets (quick mode). No closed-loop controller yet |
+| SW-05 | Mucus mode, 5 µL/min (deferred) | **Confirmed out of reach** with this pump: the lowest steady flow is about 100 µL/min (stall 0.45 V) |
+| SW-10 | ΔP zero noise ≤ 1.7 Pa | **PASS** in C03 r2 (1.09 Pa), the pretest (0.97 Pa) and the open channel (about 1.0 Pa); **FAIL** in C03 r1 (2.14 Pa) |
+| SW-01 | Flow, ΔP and fluid temperature on one time base | **Verified** for flow + 2 × ΔP + temperature at 200 Hz in one row (IMU, barometer and camera not yet integrated) |
+| SW-12 | Runs named `YYYYMMDD_T#_label_rN`, one log line per run | **Verified** (`data/run_log.csv`, 21 runs) |
+
+Risks updated by this campaign (`docs/ARCHITECTURE.md` §11):
+- **R4 (AMS5915 port 1 wetted; air column):** both sensors were wetted and recovered (C03b). The air
+  column stayed stable on the bench. The flight fix is still the AMS 5915-0100-D-I.
+- **R5 (g-loading on liquid-filled tap lines):** about 99 Pa per cm of vertical run at 1 g, up to
+  about 177 Pa/cm at 1.8 g. That is comparable to the chip ΔP at low flow (56–160 Pa at 0.5–0.8 V),
+  so tap lines must be horizontal in the aircraft frame.
+
+---
+
 ## 7. Discussion
 
 ### 7.1 Effective voltage as the control variable
@@ -441,11 +486,13 @@ Saline viscosity drops about 2–2.5 % per °C, so a 2 °C drift changes R_hyd b
    the chip ΔP ripple.
 6. **Closed-loop flow control:** PI control of V_eff on the SLF3S mean, with the kick-start below
    0.5 V and the stall limit as a lower bound.
-7. **Second chip:** plumb chip 2 with its AMS5915, and repeat P21/P22 with two real hydraulic loads.
-8. **AMS5915 zero procedure:** re-zero in the flight configuration with level, liquid-free tap lines,
+7. **Flight dP sensor:** move to the AMS 5915-0100-D-I (liquid-tolerant port 2) to remove the air
+   column (risk R4), and run the C03b orientation test for g-sensitivity (risk R5).
+8. **Second chip:** plumb chip 2 with its AMS5915, and repeat P21/P22 with two real hydraulic loads.
+9. **AMS5915 zero procedure:** re-zero in the flight configuration with level, liquid-free tap lines,
    and track the zero drift over a flight-length session.
-9. **Temperature:** log it, and either control it or correct R_hyd to a reference temperature.
-10. **Uncertainty budget:**
+10. **Temperature:** log it, and either control it or correct R_hyd to a reference temperature.
+11. **Uncertainty budget:**
     - balance ±0.2 mg;
     - timing;
     - density;
@@ -453,13 +500,13 @@ Saline viscosity drops about 2–2.5 % per °C, so a 2 °C drift changes R_hyd b
     - head height;
     - sensor ±% of reading;
     - AMS ±1 %FSO.
-11. **Flight readiness:**
+12. **Flight readiness:**
     - vibration and g-level tests;
     - IMU time-sync with the flow/ΔP stream;
     - microscope camera integration;
     - power from the flight supply;
     - a pump life test at the 3 V cap.
-12. **Pump identification:** document the gearbox ratio and tube material; measure head speed
+13. **Pump identification:** document the gearbox ratio and tube material; measure head speed
     directly.
 
 ---
