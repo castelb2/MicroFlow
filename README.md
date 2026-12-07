@@ -72,6 +72,16 @@ the sweep: each step's duty is scaled so it keeps the same V_eff (e.g. 30 % at 7
 7.4 V the top steps are capped at 100 % and print a warning; a battery that sags during a run
 still shifts the flow, so use a bench supply or a charged pack and note VM at the start and end.
 
+**Gravimetric reference** (about 20 min, open outlet into a beaker on the balance). The 2026 file
+did not match the pump on 2026-12-07 (about 3× lower flow, supply voltage not recorded), so redo it
+at a measured VM before T3:
+```bash
+python -m tests.bench.gravimetric --vsupply 7.8 --apply
+```
+It steps the effective voltage from 2.96 V down to 1.1 V, 120 s per point, logging the SLF3S;
+you tare before and type the mass (mg) after each point. `--apply` points `config/bench.yaml` at
+the new `reference/gravimetric_pump_<date>.csv` and sets `reference_v_supply` to the VM used.
+
 2. **Pretest** (about 2 min): checks every device, zeros (chip1 vs datasheet ±1 %FSO), flow
    direction, flow vs gravimetric, chip ΔP > 0 (port 1 on the inlet), the flow stopping with the
    pump off, both dP channels valid in every row (P21) and chip2 unaffected by the pump (P22). Prints PASS/WARN/FAIL per check and GO/NO-GO:
