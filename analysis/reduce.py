@@ -3,6 +3,7 @@
 Usage: python -m analysis.reduce data/<run>      -> writes <run>/step_summary.csv
 """
 import csv
+import gzip
 import json
 import sys
 from pathlib import Path
@@ -25,7 +26,12 @@ def summary_header(names) -> list:
 
 
 def read_csv(path: Path) -> dict:
-    with open(path, newline="") as f:
+    """CSV as columns. Reads <name>.csv.gz when only the compressed copy exists (data branch)."""
+    path = Path(path)
+    gz = path.with_name(path.name + ".gz")
+    opener = (lambda: gzip.open(gz, "rt", newline="")) if not path.exists() and gz.exists() \
+        else (lambda: open(path, newline=""))
+    with opener() as f:
         rows = list(csv.DictReader(f))
     return {k: [r[k] for r in rows] for k in (rows[0].keys() if rows else [])}
 

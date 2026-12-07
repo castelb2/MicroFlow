@@ -105,4 +105,13 @@ the new `reference/gravimetric_pump_<date>.csv` and sets `reference_v_supply` to
 
 Every script also runs on a laptop with `--sim`. Unit tests: `python -m pytest`.
 
-Raw data goes to `data/` (not in git); copy it to the shared folder.
+Raw data goes to `data/` (ignored on the code branch). To keep it on GitHub, push the run folders
+to the separate `bench-data` branch (big CSVs gzipped; the analysis reads them as they are):
+```bash
+python -m tools.push_data --dry-run
+```
+```bash
+python -m tools.push_data
+```
+To process later: `git fetch origin bench-data`, `git worktree add ../MicroFlow-data bench-data`,
+then point the analysis at `../MicroFlow-data/data/<run>`. Also copy the data to the shared folder.
