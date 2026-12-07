@@ -1,0 +1,20 @@
+{
+  "run": "20261207_C07b_stall_r3",
+  "test": "C07b",
+  "label": "stall",
+  "system": "A",
+  "start_utc": "2026-12-07T08:31:02.731131+00:00",
+  "host": "PARABOLICPI",
+  "git_commit": "54af6ff",
+  "sim": false,
+  "v_supply": 7.8,
+  "start": 1.2,
+  "stop": 0.3,
+  "step": 0.05,
+  "settle_s": 5,
+  "log_s": 10,
+  "stall_threshold_ul_min": 20,
+  "end_utc": "2026-12-07T08:36:03.771584+00:00",
+  "status": "ok",
+  "notes": ""
+}

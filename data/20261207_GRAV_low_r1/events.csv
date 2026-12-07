@@ -1,0 +1,4 @@
+t_s,event
+0.4961,run start
+9.1350,point 1 start: V_eff 1.0 duty 12.821
+19.8933,run end: aborted (Ctrl-C)

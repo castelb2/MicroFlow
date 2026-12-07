@@ -1,0 +1,13 @@
+source,direction,v_eff,q_beaker_ul_min,q_sensor_ul_min,sensor_sd,sensor_vs_beaker_pct,running
+gravimetric_pump_20261207_0240.csv,,2.960,1546.0,1512.1,2408.8,-2.19,1
+gravimetric_pump_20261207_0240.csv,,2.500,1304.1,1302.6,1834.7,-0.12,1
+gravimetric_pump_20261207_0240.csv,,2.000,946.4,920.4,1377.0,-2.75,1
+gravimetric_pump_20261207_0240.csv,,1.500,654.4,656.5,746.5,0.32,1
+gravimetric_pump_20261207_0240.csv,,1.250,534.9,545.2,533.0,1.93,1
+gravimetric_pump_20261207_0240.csv,,1.100,407.7,415.4,388.4,1.90,1
+low range,,1.000,341.9,270.0,243.6,-21.03,1
+low range,,0.900,310.2,0.0,0.9,-100.00,1
+low range,,0.800,252.7,0.5,1.0,-99.80,1
+low range,,0.700,156.8,0.5,1.0,-99.68,1
+low range,,0.600,138.9,0.5,1.0,-99.64,1
+low range,,0.500,95.0,0.3,0.9,-99.68,1

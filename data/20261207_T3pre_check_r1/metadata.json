@@ -1,0 +1,85 @@
+{
+  "run": "20261207_T3pre_check_r1",
+  "test": "T3pre",
+  "label": "check",
+  "system": "A",
+  "start_utc": "2026-12-07T06:26:43.052874+00:00",
+  "host": "PARABOLICPI",
+  "git_commit": "e5bb3d7",
+  "sim": false,
+  "pretest": {
+    "zero_s": 20,
+    "sweep_pct": [
+      60,
+      30,
+      20
+    ],
+    "settle_s": 5,
+    "log_s": 10,
+    "stop_s": 10,
+    "check_duty_pct": 30,
+    "expected_flow_tol": 0.15,
+    "max_flow_zero_ul_min": 5,
+    "stop_flow_ul_min": 10,
+    "zero_accuracy_fso": 0.01,
+    "min_valid_fraction": 0.99,
+    "max_open_shift_pa": 5,
+    "temp_range_c": [
+      15,
+      35
+    ],
+    "min_sample_hz": 100,
+    "max_floor_fraction": 0.05,
+    "max_r_hyd_cv": 0.2,
+    "model_r_hyd_pa_s_m3": 31600000000.0
+  },
+  "v_supply": 7.8,
+  "reference_v_supply": 7.4,
+  "dp_sensors": {
+    "chip1": {
+      "model": "AMS5915-0100-D",
+      "role": "chip",
+      "position": "across chip 1 (port 1 = inlet, port 2 = outlet); zero +3 Pa (C03b 2026-12-06, was dp_in)",
+      "bus": 3,
+      "address": 40,
+      "p_min_mbar": 0.0,
+      "p_max_mbar": 100.0,
+      "counts_min": 1638,
+      "counts_max": 14745
+    },
+    "chip2": {
+      "model": "AMS5915-0100-D",
+      "role": "open",
+      "position": "chip 2 placeholder, both ports open; zero -33 Pa (C03b 2026-12-06, was dp_out)",
+      "bus": 1,
+      "address": 40,
+      "p_min_mbar": 0.0,
+      "p_max_mbar": 100.0,
+      "counts_min": 1638,
+      "counts_max": 14745
+    }
+  },
+  "primary_dp": "chip1",
+  "flow_sensor": {
+    "model": "SLF3S-1300F",
+    "address": 8,
+    "start_cmd": 13832,
+    "counts_per_ul_min": 0.5,
+    "counts_per_deg_c": 200.0,
+    "product_number": "0x07030202",
+    "serial": "0x0000000097C0E0A8"
+  },
+  "pump": {
+    "driver": "TB6612",
+    "pwm_pin": 18,
+    "in1_pin": 23,
+    "in2_pin": 24,
+    "stby_pin": 22,
+    "pwm_hz": 100,
+    "reverse": false,
+    "supply_v": 7.4
+  },
+  "end_utc": "2026-12-07T06:27:58.095998+00:00",
+  "status": "ok",
+  "notes": "verdict NO-GO"
+}

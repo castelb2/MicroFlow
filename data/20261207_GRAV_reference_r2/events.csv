@@ -1,0 +1,21 @@
+t_s,event
+0.5063,run start
+89.6844,point 1 start: V_eff 2.96 duty 37.949
+209.6851,point 1 pump off
+263.6431,point 1 entry: 3107.5
+375.4861,point 2 start: V_eff 2.5 duty 32.051
+495.4867,point 2 pump off
+533.3846,point 2 entry: 2621.3
+599.9490,point 3 start: V_eff 2.0 duty 25.641
+719.9497,point 3 pump off
+780.8904,point 3 entry: 1902.3
+905.6145,point 4 start: V_eff 1.5 duty 19.231
+1025.6151,point 4 pump off
+1077.0767,point 4 entry: 1315.3
+1127.8240,point 5 start: V_eff 1.25 duty 16.026
+1247.8246,point 5 pump off
+1302.3751,point 5 entry: 1075.1
+1309.6867,point 6 start: V_eff 1.1 duty 14.103
+1429.6881,point 6 pump off
+1499.9494,point 6 entry: 819.4
+1499.9531,run end: ok

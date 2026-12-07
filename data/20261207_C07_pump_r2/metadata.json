@@ -1,0 +1,14 @@
+{
+  "run": "20261207_C07_pump_r2",
+  "test": "C07",
+  "label": "pump",
+  "system": "A",
+  "start_utc": "2026-12-07T06:37:38.003074+00:00",
+  "host": "PARABOLICPI",
+  "git_commit": "e5bb3d7",
+  "duty": 30.0,
+  "sim": false,
+  "end_utc": "2026-12-07T06:37:58.027964+00:00",
+  "status": "ok",
+  "notes": ""
+}

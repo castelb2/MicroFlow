@@ -1,0 +1,27 @@
+id,check,result,value,limit,note
+P1,open pump (PWMA 18 AIN1 23 AIN2 24 STBY 22),PASS,ok,,
+P1,open flow (bus 1 0x08),PASS,ok,,
+P1,"open chip1 (bus 3 0x28, chip)",PASS,ok,,
+P1,"open chip2 (bus 1 0x28, open)",PASS,ok,,
+P2,flow sensor identity,INFO,SLF3S-1300F product 0x07030202 serial 0x0000000097C0E0A8,,
+P3,sample rate (flow + 2 dP),PASS,200 Hz,>= 100 Hz,slow polling: check I2C at 400 kHz and CPU load
+P4,I2C errors at rest,PASS,0 of 4000,0,"check wiring, cable length and pull-ups"
+P5,fluid temperature (SLF3S),PASS,26.11 °C,15-35 °C,
+P6,flow zero (pump off),PASS,1.51 ± 0.89 µL/min,|zero| <= 5,"offset is subtracted in T3, but a large one with the pump off can mean a siphon (loop not level) or a still-moving loop"
+P7,air-in-line at rest,PASS,0 samples,0,re-prime until no bubbles and the flag stays clear
+P8,chip1 zero and noise,PASS,4.1 ± 0.97 Pa,SD <= 1.7 Pa,noisy zero: check grounding and the tubing for vibration
+P8,chip2 zero and noise,WARN,-32.4 ± 0.91 Pa,SD <= 1.7 Pa,"100% of samples at or below the sensor's zero: this sensor reads below 0 at rest, so its SD is clipped (the -D part cannot read negative); the zero is still subtracted"
+P9,chip1 zero within datasheet accuracy,PASS,4.1 Pa,|zero| <= 100 Pa,"larger than the datasheet total error (±1 %FSO): air columns of different height on port 1 and port 2 (keep both lines short and level, procedure C03b §7), or liquid in a port. It is subtracted as the chip zero."
+P10,flow direction at V_eff 2.22 V,FAIL,-1152.2 µL/min,> 0,"negative: set pump.reverse: true in config/system_A.yaml, or the sensor is mounted backwards"
+P11,flow vs gravimetric at V_eff 2.22 V,WARN,-1152.2 vs 397.7 µL/min (-389.7 %),±15%,"check the flow sensor scale factor (counts_per_ul_min), tubing and pump supply voltage"
+P12,air-in-line while pumping,PASS,0 samples,0,bubble in the flow sensor: stop and re-prime
+P13,I2C errors while pumping,PASS,0 of 6000,0,errors only with the pump on point to motor noise on the I2C lines
+P14,pressure falls across the chip (chip1),FAIL,"4.44 V: -1073.9 Pa, 2.22 V: -534.8 Pa, 1.48 V: -273.8 Pa",chip ΔP > 0,port 1 must go to the chip INLET and port 2 to the chip OUTLET; swap the two lines (or the pump runs backwards: see P10)
+P15,chip1 readable while pumping,WARN,97% at floor,<= 5%,"the sensor reads at or below its zero while pumping: ports swapped, or chip ΔP is smaller than the negative zero offset; chip ΔP will be overestimated"
+P16,flow falls with duty,FAIL,-2894.5 > -1152.2 > -616.9 µL/min,decreasing,pump not following PWM
+P17,chip ΔP falls with flow,WARN,-1073.9 > -534.8 > -273.8 Pa,decreasing,"dP not following flow: bubble in the chip, blocked tap or sensor problem"
+P19,flow stops with pump off,PASS,1.0 s,< 10 µL/min within 10 s,flow continues with the pump off: siphon (loop not level) or a leak
+P20,polling overruns,INFO,2,,
+P21,all dP channels read together,PASS,"chip1 100.0%, chip2 100.0% of rows valid",>= 99% per phase," dropped samples: check that sensor's bus, wiring and pull-ups (C01)"
+P21b,time to read one row (all sensors),INFO,"mean 1.29 ms, max 4.85 ms",,channels in one row are at most this far apart in time
+P22,chip2 (ports open) unaffected by pump,PASS,"4.44 V: -0.1 Pa, 2.22 V: -0.2 Pa, 1.48 V: 0.0 Pa",|shift| <= 5 Pa,"an open sensor should not see the pump: tubing still on a port, vibration from the pump, air drafts, or electrical noise from the motor on that bus"

@@ -1,0 +1,41 @@
+{
+  "run": "20261207_C03_zero_r2",
+  "test": "C03",
+  "label": "zero",
+  "system": "A",
+  "start_utc": "2026-12-07T06:00:10.372493+00:00",
+  "host": "PARABOLICPI",
+  "git_commit": "eb9d908",
+  "sim": false,
+  "sensors": {
+    "chip1": {
+      "model": "AMS5915-0100-D",
+      "role": "chip",
+      "position": "across chip 1 (port 1 = inlet, port 2 = outlet); zero +3 Pa (C03b 2026-12-06, was dp_in)",
+      "bus": 3,
+      "address": 40,
+      "p_min_mbar": 0.0,
+      "p_max_mbar": 100.0,
+      "counts_min": 1638,
+      "counts_max": 14745
+    },
+    "chip2": {
+      "model": "AMS5915-0100-D",
+      "role": "open",
+      "position": "chip 2 placeholder, both ports open; zero -33 Pa (C03b 2026-12-06, was dp_out)",
+      "bus": 1,
+      "address": 40,
+      "p_min_mbar": 0.0,
+      "p_max_mbar": 100.0,
+      "counts_min": 1638,
+      "counts_max": 14745
+    }
+  },
+  "info": {
+    "chip1": {},
+    "chip2": {}
+  },
+  "end_utc": "2026-12-07T06:00:40.397317+00:00",
+  "status": "ok",
+  "notes": ""
+}

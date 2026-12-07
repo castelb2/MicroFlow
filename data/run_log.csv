@@ -1,0 +1,22 @@
+date,start,test,run,label,system,folder,status,notes
+2026-12-07,05:18:57,C03,1,zero,A,20261207_C03_zero_r1,ok,
+2026-12-07,06:00:10,C03,2,zero,A,20261207_C03_zero_r2,ok,
+2026-12-07,06:26:43,T3pre,1,check,A,20261207_T3pre_check_r1,ok,verdict NO-GO
+2026-12-07,06:36:56,C07,1,pump,A,20261207_C07_pump_r1,ok,
+2026-12-07,06:37:38,C07,2,pump,A,20261207_C07_pump_r2,ok,
+2026-12-07,06:38:26,C07,3,pump,A,20261207_C07_pump_r3,ok,
+2026-12-07,06:40:40,C07,4,pump,A,20261207_C07_pump_r4,ok,
+2026-12-07,06:43:28,T3pre,2,check,A,20261207_T3pre_check_r2,ok,verdict GO
+2026-12-07,06:55:51,C07,5,pump,A,20261207_C07_pump_r5,ok,
+2026-12-07,07:26:19,C07,6,pump,A,20261207_C07_pump_r6,ok,
+2026-12-07,07:37:41,GRAV,1,reference,A,20261207_GRAV_reference_r1,aborted (Ctrl-C),
+2026-12-07,07:40:59,GRAV,2,reference,A,20261207_GRAV_reference_r2,ok,
+2026-12-07,08:18:28,C07b,1,stall,A,20261207_C07b_stall_r1,ok,
+2026-12-07,08:25:36,C07b,2,stall,A,20261207_C07b_stall_r2,ok,
+2026-12-07,08:31:02,C07b,3,stall,A,20261207_C07b_stall_r3,ok,
+2026-12-07,08:57:09,T3pre,3,check,A,20261207_T3pre_check_r3,ok,verdict GO
+2026-12-07,09:03:21,T3,1,sweep,A,20261207_T3_sweep_r1,ok,
+2026-12-07,09:13:26,T3,2,sweep,A,20261207_T3_sweep_r2,ok,
+2026-12-07,09:19:14,T3,3,sweep,A,20261207_T3_sweep_r3,ok,
+2026-12-07,09:26:24,GRAV,1,low,A,20261207_GRAV_low_r1,aborted (Ctrl-C),
+2026-12-07,09:27:12,GRAV,2,low,A,20261207_GRAV_low_r2,ok,

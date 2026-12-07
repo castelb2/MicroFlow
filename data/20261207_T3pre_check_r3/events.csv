@@ -1,0 +1,6 @@
+t_s,event
+0.4540,run start
+20.4579,pretest ref duty 38 -> duty 38.00 at 7.8 V
+35.4587,pretest ref duty 30 -> duty 30.00 at 7.8 V
+50.4595,pretest ref duty 20 -> duty 20.00 at 7.8 V
+75.4708,run end: ok

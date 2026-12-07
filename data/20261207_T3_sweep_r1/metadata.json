@@ -1,0 +1,502 @@
+{
+  "run": "20261207_T3_sweep_r1",
+  "test": "T3",
+  "label": "sweep",
+  "system": "A",
+  "start_utc": "2026-12-07T09:03:21.043050+00:00",
+  "host": "PARABOLICPI",
+  "git_commit": "c2d183d",
+  "fluid": "0.9% saline",
+  "operator": "",
+  "notes": "",
+  "sim": false,
+  "quick": true,
+  "repeat": 1,
+  "resume_at": 0,
+  "v_supply": 7.8,
+  "reference_v_supply": 7.8,
+  "pwm_hz": 100,
+  "flow_sensor": {
+    "model": "SLF3S-1300F",
+    "address": 8,
+    "start_cmd": 13832,
+    "counts_per_ul_min": 0.5,
+    "counts_per_deg_c": 200.0,
+    "product_number": "0x07030202",
+    "serial": "0x0000000097C0E0A8"
+  },
+  "dp_sensors": {
+    "chip1": {
+      "model": "AMS5915-0100-D",
+      "role": "chip",
+      "position": "across chip 1 (port 1 = inlet, port 2 = outlet); zero +3 Pa (C03b 2026-12-06, was dp_in)",
+      "bus": 3,
+      "address": 40,
+      "p_min_mbar": 0.0,
+      "p_max_mbar": 100.0,
+      "counts_min": 1638,
+      "counts_max": 14745
+    },
+    "chip2": {
+      "model": "AMS5915-0100-D",
+      "role": "open",
+      "position": "chip 2 placeholder, both ports open; zero -33 Pa (C03b 2026-12-06, was dp_out)",
+      "bus": 1,
+      "address": 40,
+      "p_min_mbar": 0.0,
+      "p_max_mbar": 100.0,
+      "counts_min": 1638,
+      "counts_max": 14745
+    }
+  },
+  "primary_dp": "chip1",
+  "no_dp": false,
+  "pump": {
+    "driver": "TB6612",
+    "pwm_pin": 18,
+    "in1_pin": 23,
+    "in2_pin": 24,
+    "stby_pin": 22,
+    "pwm_hz": 100,
+    "reverse": true,
+    "supply_v": 7.4,
+    "max_v_eff": 3.0
+  },
+  "target_hz": 200,
+  "steps": [
+    {
+      "index": 0,
+      "segment": "zero_start",
+      "duty_pct": 0.0,
+      "settle_s": 0.0,
+      "log_s": 5,
+      "v_eff": 0.0,
+      "ref_duty_pct": 0.0
+    },
+    {
+      "index": 1,
+      "segment": "coarse",
+      "duty_pct": 38.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 2.964,
+      "ref_duty_pct": 38
+    },
+    {
+      "index": 2,
+      "segment": "coarse",
+      "duty_pct": 34.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 2.652,
+      "ref_duty_pct": 34
+    },
+    {
+      "index": 3,
+      "segment": "coarse",
+      "duty_pct": 30.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 2.34,
+      "ref_duty_pct": 30
+    },
+    {
+      "index": 4,
+      "segment": "fine",
+      "duty_pct": 27.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 2.106,
+      "ref_duty_pct": 27.0
+    },
+    {
+      "index": 5,
+      "segment": "fine",
+      "duty_pct": 26.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 2.067,
+      "ref_duty_pct": 26.5
+    },
+    {
+      "index": 6,
+      "segment": "fine",
+      "duty_pct": 26.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 2.028,
+      "ref_duty_pct": 26.0
+    },
+    {
+      "index": 7,
+      "segment": "fine",
+      "duty_pct": 25.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.9889999999999999,
+      "ref_duty_pct": 25.5
+    },
+    {
+      "index": 8,
+      "segment": "fine",
+      "duty_pct": 25.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.95,
+      "ref_duty_pct": 25.0
+    },
+    {
+      "index": 9,
+      "segment": "fine",
+      "duty_pct": 24.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.911,
+      "ref_duty_pct": 24.5
+    },
+    {
+      "index": 10,
+      "segment": "fine",
+      "duty_pct": 24.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.8719999999999999,
+      "ref_duty_pct": 24.0
+    },
+    {
+      "index": 11,
+      "segment": "fine",
+      "duty_pct": 23.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.833,
+      "ref_duty_pct": 23.5
+    },
+    {
+      "index": 12,
+      "segment": "fine",
+      "duty_pct": 23.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.794,
+      "ref_duty_pct": 23.0
+    },
+    {
+      "index": 13,
+      "segment": "fine",
+      "duty_pct": 22.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.755,
+      "ref_duty_pct": 22.5
+    },
+    {
+      "index": 14,
+      "segment": "fine",
+      "duty_pct": 22.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.716,
+      "ref_duty_pct": 22.0
+    },
+    {
+      "index": 15,
+      "segment": "fine",
+      "duty_pct": 21.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.677,
+      "ref_duty_pct": 21.5
+    },
+    {
+      "index": 16,
+      "segment": "fine",
+      "duty_pct": 21.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.638,
+      "ref_duty_pct": 21.0
+    },
+    {
+      "index": 17,
+      "segment": "fine",
+      "duty_pct": 20.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.599,
+      "ref_duty_pct": 20.5
+    },
+    {
+      "index": 18,
+      "segment": "fine",
+      "duty_pct": 20.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.56,
+      "ref_duty_pct": 20.0
+    },
+    {
+      "index": 19,
+      "segment": "fine",
+      "duty_pct": 19.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.521,
+      "ref_duty_pct": 19.5
+    },
+    {
+      "index": 20,
+      "segment": "fine",
+      "duty_pct": 19.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.482,
+      "ref_duty_pct": 19.0
+    },
+    {
+      "index": 21,
+      "segment": "fine",
+      "duty_pct": 18.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.443,
+      "ref_duty_pct": 18.5
+    },
+    {
+      "index": 22,
+      "segment": "fine",
+      "duty_pct": 18.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.404,
+      "ref_duty_pct": 18.0
+    },
+    {
+      "index": 23,
+      "segment": "fine",
+      "duty_pct": 17.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.365,
+      "ref_duty_pct": 17.5
+    },
+    {
+      "index": 24,
+      "segment": "fine",
+      "duty_pct": 17.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.326,
+      "ref_duty_pct": 17.0
+    },
+    {
+      "index": 25,
+      "segment": "fine",
+      "duty_pct": 16.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.287,
+      "ref_duty_pct": 16.5
+    },
+    {
+      "index": 26,
+      "segment": "fine",
+      "duty_pct": 16.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.248,
+      "ref_duty_pct": 16.0
+    },
+    {
+      "index": 27,
+      "segment": "fine",
+      "duty_pct": 15.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.209,
+      "ref_duty_pct": 15.5
+    },
+    {
+      "index": 28,
+      "segment": "fine",
+      "duty_pct": 15.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.17,
+      "ref_duty_pct": 15.0
+    },
+    {
+      "index": 29,
+      "segment": "near_stall",
+      "duty_pct": 14.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.092,
+      "ref_duty_pct": 14.0
+    },
+    {
+      "index": 30,
+      "segment": "near_stall",
+      "duty_pct": 13.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.053,
+      "ref_duty_pct": 13.5
+    },
+    {
+      "index": 31,
+      "segment": "near_stall",
+      "duty_pct": 13.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 1.014,
+      "ref_duty_pct": 13.0
+    },
+    {
+      "index": 32,
+      "segment": "near_stall",
+      "duty_pct": 12.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 0.975,
+      "ref_duty_pct": 12.5
+    },
+    {
+      "index": 33,
+      "segment": "near_stall",
+      "duty_pct": 12.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 0.9359999999999999,
+      "ref_duty_pct": 12.0
+    },
+    {
+      "index": 34,
+      "segment": "near_stall",
+      "duty_pct": 11.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 0.897,
+      "ref_duty_pct": 11.5
+    },
+    {
+      "index": 35,
+      "segment": "near_stall",
+      "duty_pct": 11.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 0.858,
+      "ref_duty_pct": 11.0
+    },
+    {
+      "index": 36,
+      "segment": "near_stall",
+      "duty_pct": 10.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 0.819,
+      "ref_duty_pct": 10.5
+    },
+    {
+      "index": 37,
+      "segment": "near_stall",
+      "duty_pct": 10.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 0.78,
+      "ref_duty_pct": 10.0
+    },
+    {
+      "index": 38,
+      "segment": "near_stall",
+      "duty_pct": 9.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 0.741,
+      "ref_duty_pct": 9.5
+    },
+    {
+      "index": 39,
+      "segment": "near_stall",
+      "duty_pct": 9.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 0.702,
+      "ref_duty_pct": 9.0
+    },
+    {
+      "index": 40,
+      "segment": "near_stall",
+      "duty_pct": 8.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 0.663,
+      "ref_duty_pct": 8.5
+    },
+    {
+      "index": 41,
+      "segment": "near_stall",
+      "duty_pct": 8.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 0.624,
+      "ref_duty_pct": 8.0
+    },
+    {
+      "index": 42,
+      "segment": "near_stall",
+      "duty_pct": 7.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 0.585,
+      "ref_duty_pct": 7.5
+    },
+    {
+      "index": 43,
+      "segment": "near_stall",
+      "duty_pct": 7.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 0.546,
+      "ref_duty_pct": 7.0
+    },
+    {
+      "index": 44,
+      "segment": "near_stall",
+      "duty_pct": 6.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 0.507,
+      "ref_duty_pct": 6.5
+    },
+    {
+      "index": 45,
+      "segment": "near_stall",
+      "duty_pct": 6.0,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 0.46799999999999997,
+      "ref_duty_pct": 6.0
+    },
+    {
+      "index": 46,
+      "segment": "near_stall",
+      "duty_pct": 5.5,
+      "settle_s": 2,
+      "log_s": 3,
+      "v_eff": 0.429,
+      "ref_duty_pct": 5.5
+    },
+    {
+      "index": 47,
+      "segment": "zero_end",
+      "duty_pct": 0.0,
+      "settle_s": 0.0,
+      "log_s": 5,
+      "v_eff": 0.0,
+      "ref_duty_pct": 0.0
+    }
+  ],
+  "end_utc": "2026-12-07T09:07:21.118604+00:00",
+  "status": "ok"
+}

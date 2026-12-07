@@ -1,0 +1,48 @@
+{
+  "run": "20261207_GRAV_low_r1",
+  "test": "GRAV",
+  "label": "low",
+  "system": "A",
+  "start_utc": "2026-12-07T09:26:24.475340+00:00",
+  "host": "PARABOLICPI",
+  "git_commit": "9b16d4b",
+  "sim": false,
+  "v_supply": 7.8,
+  "seconds": 120,
+  "density_g_ml": 1.005,
+  "v_eff_points": [
+    1.0,
+    0.9,
+    0.8,
+    0.7,
+    0.6,
+    0.5
+  ],
+  "kick_v": 1.2,
+  "kick_s": 0.3,
+  "tubing_id_mm": "",
+  "flow_sensor": {
+    "model": "SLF3S-1300F",
+    "address": 8,
+    "start_cmd": 13832,
+    "counts_per_ul_min": 0.5,
+    "counts_per_deg_c": 200.0,
+    "product_number": "0x07030202",
+    "serial": "0x0000000097C0E0A8"
+  },
+  "pump": {
+    "driver": "TB6612",
+    "pwm_pin": 18,
+    "in1_pin": 23,
+    "in2_pin": 24,
+    "stby_pin": 22,
+    "pwm_hz": 100,
+    "reverse": true,
+    "supply_v": 7.4,
+    "max_v_eff": 3.0
+  },
+  "method": "open outlet, beaker tared before each point, pump on for exactly `seconds`; Q = mass / density / seconds",
+  "end_utc": "2026-12-07T09:26:43.898122+00:00",
+  "status": "aborted (Ctrl-C)",
+  "notes": ""
+}

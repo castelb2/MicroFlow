@@ -1,0 +1,27 @@
+{
+  "system": "A",
+  "created": "2026-12-07T04:18:28",
+  "runs": [
+    "20261207_T3_sweep_r2"
+  ],
+  "fluid": "0.9% saline",
+  "model": "Q_ul_min = slope_ul_min_per_v * V_eff + intercept_ul_min; V_eff = duty/100 * V_supply",
+  "slope_ul_min_per_v": 612.9862767562912,
+  "intercept_ul_min": -249.79881610868512,
+  "valid_v_eff_v": [
+    1.17,
+    2.964
+  ],
+  "valid_duty_pct_at_reference_v": [
+    15,
+    38
+  ],
+  "reference_v_supply": 7.8,
+  "v_supply_during_fit": [
+    7.8
+  ],
+  "r2": 0.959614401906712,
+  "resid_sd_ul_min": 54.73686049079533,
+  "stall_v_eff_v": null,
+  "min_running_v_eff_v": 0.429
+}
