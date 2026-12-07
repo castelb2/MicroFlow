@@ -3,10 +3,11 @@
   python -m tests.components.c03b_ams_check            live readout (Ctrl+C to stop)
   python -m tests.components.c03b_ams_check --zero     10 s zero, both ports open to room air
   python -m tests.components.c03b_ams_check --column 10
-        zero, then each sensor on an AIR-filled tube dipped so the water level inside
-        the tube is 10 cm below the surface -> expect rho*g*h = 979 Pa. Keeps the sensor dry.
+        zero, then each sensor on an AIR-filled tube dipped into 0.9 % saline so the liquid
+        level inside the tube is 10 cm below the surface -> expect rho*g*h = 986 Pa.
+        Keeps the sensor dry. Procedure and sources: docs/procedures/C03b_AMS_check.md
 
-Options: --only dp_in|dp_out, --seconds N, --sim.  Results: data/ams_check_*.csv
+Options: --only dp_in|dp_out, --seconds N, --density KG_M3, --sim.  Results: data/ams_check_*.csv
 """
 import argparse
 import csv
@@ -18,10 +19,11 @@ from microflow import config
 from microflow.hardware import build_hardware, close_all, open_all
 from microflow.run import DATA_ROOT
 
-RHO_G = 998.0 * 9.81           # water, Pa per m
+SALINE_RHO = 1005.0            # 0.9 % NaCl, kg/m3 at ~20-23 C (CRC Handbook NaCl(aq) table)
+G = 9.81                       # m/s2
 ZERO_MAX_PA = 50               # |zero| above this: offset shifted (damage?)
 ZERO_SD_MAX_PA = 10            # noisier than this at rest: suspect
-SPAN_TOL = 0.10                # column reading within 10 % (or 30 Pa) of rho*g*h
+SPAN_TOL = 0.10                # PROVISIONAL: replace with AMS 5915 datasheet total error band
 
 
 def average(clock, dev, seconds, hz=50):
@@ -68,6 +70,7 @@ def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
     p.add_argument("--column", type=float, default=None, metavar="CM")
     p.add_argument("--only", choices=["dp_in", "dp_out"])
     p.add_argument("--seconds", type=float, default=10)
+    p.add_argument("--density", type=float, default=SALINE_RHO, help="column liquid density, kg/m3")
     p.add_argument("--sim", action="store_true")
     a = p.parse_args(argv)
     cfg = config.load(a.system)
@@ -98,10 +101,10 @@ def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
                 print("      zero offset is negative (below the 0 mbar count): fine if steady; the analysis subtracts it")
             rows.append({"sensor": name, "test": "zero", "depth_cm": 0, "expected_pa": 0, **z})
         if a.column is not None:
-            expect = RHO_G * a.column / 100
+            expect = a.density * G * a.column / 100
             for name, d in devs.items():
                 ask(f"\n{name}: air-filled tube on its IN (+) port, water level in the tube "
-                    f"{a.column:g} cm below the surface. ENTER to measure... ")
+                    f"{a.column:g} cm below the saline surface. ENTER to measure... ")
                 m = average(clock, d, a.seconds)
                 got = m["mean_pa"] - zero[name]
                 err = got - expect
@@ -111,7 +114,8 @@ def main(argv=None, ask=input, data_root=DATA_ROOT) -> bool:
                       f"error {err:+6.1f} Pa ({err / expect:+.1%})  SD {m['sd_pa']:.2f}")
                 if abs(got) < 30:
                     print("      no pressure reached the sensor: tube not on, wrong port, leak, or not dipped")
-                rows.append({"sensor": name, "test": "column", "depth_cm": a.column, "expected_pa": expect,
+                rows.append({"sensor": name, "test": "column", "depth_cm": a.column, "density": a.density,
+                             "expected_pa": expect,
                              **m, "zero_corrected_pa": got, "gain": got / expect})
             if len(devs) == 2:
                 g = [r["gain"] for r in rows if r["test"] == "column"]
