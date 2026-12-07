@@ -57,6 +57,21 @@ def stall_summary(steps: list) -> dict:
             "restart_v": min(restart) if restart else None}
 
 
+def _stall_curve(stalls):
+    """Mean running flow vs V_eff over the stall runs' down steps, sorted by flow (for np.interp)."""
+    by_v = {}
+    for _, st in stalls:
+        for s in st:
+            if s["direction"] == "down" and s["running"]:
+                by_v.setdefault(round(s["v_eff"], 3), []).append(s["q"])
+    if len(by_v) < 2:
+        return None
+    v = np.array(sorted(by_v))
+    q = np.array([np.mean(by_v[x]) for x in v])
+    q = np.maximum.accumulate(q)                     # monotonic for interpolation
+    return v, q
+
+
 def fit(points: list) -> dict:
     v = np.array([p["v_eff"] for p in points])
     q = np.array([p["q_grav"] for p in points])
@@ -105,8 +120,13 @@ def make(ref_path, stall_folders=(), system="A", out_root=DATA_ROOT) -> dict:
         L += ["", f"Stall search {name}: lowest running {fmt(s['last_running_v'])}, "
                   f"stall {fmt(s['stall_v'])}, restart from rest {fmt(s['restart_v'])}"]
     L += ["", "Targets from the beaker fit (only valid between the stall and the 3 V rating):", ""]
+    low = _stall_curve(stalls)
+    q_min_beaker = min(p["q_grav"] for p in pts)
     for t in t3["matrix_targets_ul_min"]:
         v = (t - f["intercept"]) / f["slope"]
+        if t < q_min_beaker and low is not None and low[1].max() >= t:
+            v = float(np.interp(t, low[1], low[0]))           # measured low end, not the line
+            t = f"{t} (from stall-search mean)"
         note = "above pump rating" if v > vmax + 1e-9 else ""
         if sums and sums[0][1]["stall_v"] is not None and v <= sums[0][1]["stall_v"]:
             note = "below stall"
@@ -135,20 +155,24 @@ def _plot(path, pts, f, stalls, sums, vmax, title):
             label=f"beaker fit {f['slope']:.0f}·V {f['intercept']:+.0f} (R² {f['r2']:.3f})")
     ax.plot(v, [p["q_grav"] for p in pts], "o", ms=8, mfc="none", mec="k", mew=1.5, label="beaker (gravimetric)")
     ax.plot(v, [p["q_sensor"] for p in pts], "x", ms=7, color="tab:blue", label="SLF3S mean (same run)")
-    for (name, st), mk, col in zip(stalls, ("v", "1"), ("tab:red", "tab:purple")):
+    cols = ("tab:red", "tab:orange", "tab:brown", "tab:pink", "tab:olive")
+    for i, (name, st) in enumerate(stalls):
+        col = cols[i % len(cols)]
         d = [s for s in st if s["direction"] == "down"]
         u = [s for s in st if s["direction"] == "up"]
         ax.plot([s["v_eff"] for s in d], [s["q"] for s in d], "v-", color=col, ms=5, lw=0.8,
-                label=f"stall search, going down ({name})")
+                label=f"stall search going down ({name})")
         if u:
-            ax.plot([s["v_eff"] for s in u], [s["q"] for s in u], "^", color=col, ms=6, mfc="none",
-                    label="restart from rest, going up")
-    for name, s in sums[:1]:
-        if s["stall_v"] is not None:
-            ax.axvline(s["stall_v"], color="tab:red", lw=0.8, ls=":", label=f"stall {s['stall_v']:.2f} V")
-        if s["restart_v"] is not None:
-            ax.axvline(s["restart_v"], color="tab:purple", lw=0.8, ls=":",
-                       label=f"restart from rest {s['restart_v']:.2f} V")
+            ax.plot([s["v_eff"] for s in u], [s["q"] for s in u], "^", color=col, ms=7, mfc="none",
+                    label="restart from rest, going up" if i == 0 else None)
+    stall_vs = sorted({s["stall_v"] for _, s in sums if s["stall_v"] is not None})
+    restart_vs = sorted({s["restart_v"] for _, s in sums if s["restart_v"] is not None})
+    for j, x in enumerate(stall_vs):
+        ax.axvline(x, color="tab:red", lw=0.8, ls=":",
+                   label=f"stall {'/'.join(f'{v:.2f}' for v in stall_vs)} V ({len(sums)} runs)" if j == 0 else None)
+    for j, x in enumerate(restart_vs):
+        ax.axvline(x, color="tab:purple", lw=0.8, ls=":",
+                   label=f"restart from rest {'/'.join(f'{v:.2f}' for v in restart_vs)} V" if j == 0 else None)
     ax.axvline(vmax, color="k", lw=0.8)
     ax.annotate(f"pump rating {vmax:g} V", (vmax, 0), rotation=90, va="bottom", ha="right", fontsize=8)
     ax.set_ylabel("Q (µL/min)")
